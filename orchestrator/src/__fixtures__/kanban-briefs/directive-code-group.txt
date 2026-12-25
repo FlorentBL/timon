@@ -1,0 +1,4 @@
+
+
+---
+PIPELINE: `code-group`. Create NO `review` or `merge` task — the user chose the fast mode and a final `merge` task will consolidate the whole group. Commit on your branch, leave it as is, and close with `timon task done <TASK_ID> --comment "..."`.

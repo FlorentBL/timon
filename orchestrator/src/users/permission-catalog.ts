@@ -109,6 +109,10 @@ export const PERMISSION_ACTIONS: readonly PermissionAction[] = [
   action('workflows:run', 'Start workflows from a trigger'),
   action('kanban:read', 'Read the Kanban', '@timon/kanban'),
   action('kanban:write', 'Create and update Kanban tasks', '@timon/kanban'),
+  // A pipeline decides what runs on its own after a task (which agents, which
+  // models, how many rounds): a right of its own, never in the mission token
+  // cap, so an agent neither writes one nor edits the one its chain follows.
+  action('kanban-pipelines:manage', 'Create, update and delete Kanban pipelines', '@timon/kanban'),
   action('triggers:manage', 'Create, update and delete triggers (schedules, webhooks, events)', '@timon/triggers'),
   // The grant a trigger's `script` action needs (TODO #421). Never in the
   // mission token cap: an agent does not schedule code on the host.

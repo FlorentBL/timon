@@ -1,0 +1,16 @@
+TASK_ID: <conflicted>
+
+Build the parser [iter:2]
+
+Address the review.
+
+## Shared dependencies — mandatory safety rule
+
+Installed package node_modules directories are shared through links to `<repo-conflicted>`. The worktree isolates source code, not these dependencies. Do NOT run `npm ci`, `npm install`, `npm rebuild` or `electron-rebuild` in this worktree: they can erase or overwrite the live repository's dependencies and stop the daemon and running missions. This overrides generic installation advice. Run typechecks and tests from each package with its local tools: its own `typecheck` and `test` scripts when it has them (`npm run typecheck`, `npm test`), because their pre-steps generate files git ignores, which a fresh worktree does not have; otherwise its local tsc (`npx tsc --noEmit`). Never use a global TypeScript compiler. If dependencies are missing, report the missing prerequisite instead of installing them.
+
+## Conflicts to resolve BEFORE anything else
+
+Your branch was brought up to date with `main` (it predated the merges of the other tasks) and the merge left 1 open conflict(s):
+- `a.txt`
+
+Resolve them and commit BEFORE starting your work (`git commit --no-edit` keeps the merge message already prepared). NEVER work around the conflict with a blanket `git checkout --ours` or with `git reset`: you would erase work other tasks already merged.

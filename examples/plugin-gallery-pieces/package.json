@@ -1,0 +1,28 @@
+{
+  "name": "@timon-ai/plugin-gallery-pieces",
+  "version": "0.1.0",
+  "license": "MIT",
+  "private": true,
+  "type": "module",
+  "exports": { "./client": "./lib/client.js" },
+  "files": ["lib", "README.md", "SIGNATURE"],
+  "devDependencies": {
+    "@timon-ai/sdk": "^0.38.0"
+  },
+  "timon": {
+    "id": "example-gallery-pieces",
+    "apiVersion": 38,
+    "kind": "behavior",
+    "categories": ["appearance"],
+    "label": "Square plugin tiles",
+    "description": "Redraws the pieces of the Plugins area: square tiles, a flat banner, rows as cards, its own Install button, empty state, Discover head, the type filters, item page, skill agents and who can use an MCP server.",
+    "permissions": [],
+    "client": {
+      "slots": ["plugins.tile", "plugins.cover", "plugins.row", "plugins.install", "plugins.empty", "plugins.bento", "plugins.types", "plugins.pro", "items.tile", "items.row", "items.page", "skills.holders", "skills.recipients", "connectors.access"],
+      "external": ["react", "@timon/ui"],
+      "mode": "esm"
+    },
+    "settings": [],
+    "license": { "required": false }
+  }
+}

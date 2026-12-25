@@ -1,0 +1,2 @@
+timon task create --type code --pipeline code-self --title 'Exporter core' --description '<part brief>'
+timon task create --type code --pipeline code-self --plan-group front --title 'Exporter UI' --description '<part brief>'

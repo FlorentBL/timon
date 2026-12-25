@@ -177,6 +177,23 @@ test('a project that lands locally, with a branch the plan chose: cut from the l
   assert.equal(!other.ok && other.code, 'series_branch_not_pr');
 });
 
+test('a series with a branch per pipeline: each name finds its own record, not only the latest', async () => {
+  dbApi.createMission('seq-local-two', 'seq-local.main', 'job');
+  dbApi.setSeriesPlanLanding('seq-local-two', {
+    project: 'seq-local', repo, branch: 'feat/two-first', branch_kind: 'new', mode: 'branch',
+    base_ref: 'refs/heads/main', finish: 'merge', pipeline: 'full',
+  });
+  dbApi.setSeriesPlanLanding('seq-local-two', {
+    project: 'seq-local', repo, branch: 'feat/two-second', branch_kind: 'new', mode: 'branch',
+    base_ref: 'refs/heads/main', finish: 'keep', pipeline: 'light',
+  });
+  // The earlier record of the series: before slice 13, only the latest answered.
+  const out = await prepareSeriesBranch('seq-local-two', 'two-first');
+  assert.ok(out.ok, JSON.stringify(out));
+  assert.equal(out.branch, 'feat/two-first');
+  assert.equal(out.base_ref, 'refs/heads/main');
+});
+
 test('a pilot plans a second job in its series: the plan\'s new branch is cut, never the earlier job\'s worktree reused', async () => {
   dbApi.createMission('seq-two', 'seq-pr.main', 'job');
   const first = await prepareSeriesBranch('seq-two', 'first-job');

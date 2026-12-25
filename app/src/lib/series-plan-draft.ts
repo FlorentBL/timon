@@ -3,51 +3,33 @@
  * series planner), kept for the length of the browser session. The planner is
  * the form an autonomous mission shows: its card can expire and come back as
  * a NEW card, and a page reload rebuilds the component from scratch — either
- * way the mode, the model matrix and a long note were lost (TODO #515). A card
- * that plans the same job with the same workstreams, in the same mission,
+ * way the destinations, the models and a long note were lost (TODO #515). A
+ * card that plans the same job with the same workstreams, in the same mission,
  * starts from that draft. Same mechanism as `ask-user-draft.ts`.
  */
-import type {
-  SeriesPlanFinish, SeriesPlanFormPayload, SeriesPlanGroupRole, SeriesPlanMode, SeriesPlanRole,
-} from '@/components/series-plan-form';
+import type { SeriesPlanFormPayload } from '@/components/series-plan-form';
+import type { LandingOverride } from '@/lib/series-plan-landings';
 import type { ModelPick } from '@/components/model-picker';
+import { isBlocChoice, planBlocNames } from '@/lib/series-plan-blocs';
 
-/** Selections of a matrix, keyed `${role}:main` / `${role}:fallback`. */
+/** Selections of one bloc, keyed `${role}:main` / `${role}:fallback`. */
 export type SeriesPlanPicks = Record<string, ModelPick>;
 export type SeriesPlanDraft = {
-  mode: SeriesPlanMode;
-  picks: SeriesPlanPicks;
-  groupPicks: Record<string, SeriesPlanPicks>;
-  groupCustom: Record<string, boolean>;
+  /** The destination chosen per bloc against the card's proposal; only the
+   *  blocs the person moved. */
+  blocs: Record<string, string>;
+  /** The models changed per bloc. */
+  picks: Record<string, SeriesPlanPicks>;
+  /** The answer typed under a held bloc. */
+  notes: Record<string, string>;
   note: string;
-  /** The branch topic typed in place of the proposed one; absent when untouched. */
-  branch?: string;
-  /** The branch kind chosen against the form's default (a new branch, or the
-   *  job under way among the existing ones); absent when untouched. */
-  branchKind?: 'existing' | 'new';
-  /** The existing branch picked in the list; absent when none. */
-  existing?: string;
-  /** The destination chosen against the form's default; absent when untouched. */
-  finish?: SeriesPlanFinish;
-  /** "Resolves its issues entirely" was ticked; absent when not. */
-  resolvesIssues?: true;
+  /** What the person changed of a pipeline's branch and end, by pipeline id;
+   *  absent when untouched. */
+  landings?: Record<string, LandingOverride>;
 };
 type DraftStorage = Pick<Storage, 'getItem' | 'setItem' | 'removeItem'>;
 
-/** The mode a fresh form opens on. */
-export const DEFAULT_SERIES_PLAN_MODE: SeriesPlanMode = 'kanban-full';
-
-// Records rather than arrays: adding a mode or a role to the union without
-// listing it here is a type error, not a draft silently dropped.
-const MODES: Record<SeriesPlanMode, true> = {
-  'sequential-here': true,
-  'sequential-new-mission': true,
-  'kanban-full': true,
-  'kanban-code-self': true,
-  'kanban-code-group': true,
-};
-const ROLES: Record<SeriesPlanRole, true> = { orchestrator: true, mission: true, code: true, review: true, merge: true, doc: true };
-const GROUP_ROLES: Record<SeriesPlanGroupRole, true> = { code: true, review: true, merge: true, doc: true };
+const ROLES = new Set(['orchestrator', 'mission', 'code', 'review', 'merge', 'doc', 'research', 'chore']);
 
 /** Same mission, same job, same workstreams in the same order: the same draft. */
 export function seriesPlanDraftKey(missionId: string, form: SeriesPlanFormPayload): string {
@@ -55,31 +37,41 @@ export function seriesPlanDraftKey(missionId: string, form: SeriesPlanFormPayloa
   return `timon.seriesPlanDraft:${missionId}:${JSON.stringify([form.chantier, volets])}`;
 }
 
-function groupNames(form: SeriesPlanFormPayload): Set<string> {
-  return new Set(form.volets.flatMap((v) => (typeof v.group === 'string' && v.group.trim() !== '' ? [v.group] : [])));
-}
-
 /** A draft holds something worth restoring: anything the user changed. */
 function hasContent(draft: SeriesPlanDraft): boolean {
-  return draft.mode !== DEFAULT_SERIES_PLAN_MODE
-    || Object.keys(draft.picks).length > 0
-    || Object.values(draft.groupPicks).some((p) => Object.keys(p).length > 0)
-    || Object.values(draft.groupCustom).some(Boolean)
+  return Object.keys(draft.blocs).length > 0
+    || Object.values(draft.picks).some((p) => Object.keys(p).length > 0)
+    || Object.values(draft.notes).some((n) => n.trim() !== '')
     || draft.note.trim() !== ''
-    || draft.branch !== undefined
-    || draft.branchKind !== undefined
-    || draft.existing !== undefined
-    || draft.finish !== undefined
-    || draft.resolvesIssues === true;
+    || Object.keys(draft.landings ?? {}).length > 0;
 }
 
-/** Keeps the cells that still name a role of `roles` and hold a well-formed pair. */
-function cleanPicks(raw: unknown, roles: Record<string, true>): SeriesPlanPicks {
+/** A pipeline id as the daemon writes one. */
+const PIPELINE_ID = /^[a-z][a-z0-9_-]{0,39}$/;
+
+/** Keeps the well-formed overrides of a pipeline id; none when nothing is left. */
+function cleanLandings(raw: unknown): Record<string, LandingOverride> | null {
+  if (!raw || typeof raw !== 'object') return null;
+  const out = Object.create(null) as Record<string, LandingOverride>;
+  for (const [id, value] of Object.entries(raw as Record<string, unknown>)) {
+    if (!PIPELINE_ID.test(id) || !value || typeof value !== 'object') continue;
+    const { kind, topic, picked, finish, resolves } = value as Record<string, unknown>;
+    if (kind !== 'new' && kind !== 'existing' && kind !== 'target') continue;
+    if (finish !== 'merge' && finish !== 'keep') continue;
+    out[id] = {
+      kind, finish, topic: typeof topic === 'string' ? topic : '', picked: typeof picked === 'string' ? picked : '', resolves: resolves === true,
+    };
+  }
+  return Object.keys(out).length > 0 ? out : null;
+}
+
+/** Keeps the cells that name a role and hold a well-formed pair. */
+function cleanPicks(raw: unknown): SeriesPlanPicks {
   const out: SeriesPlanPicks = {};
   if (!raw || typeof raw !== 'object') return out;
   for (const [key, value] of Object.entries(raw as Record<string, unknown>)) {
     const [role, column, ...rest] = key.split(':');
-    if (rest.length > 0 || role === undefined || !Object.hasOwn(roles, role) || (column !== 'main' && column !== 'fallback')) continue;
+    if (rest.length > 0 || role === undefined || !ROLES.has(role) || (column !== 'main' && column !== 'fallback')) continue;
     if (!value || typeof value !== 'object') continue;
     const { backend, model } = value as Record<string, unknown>;
     if (typeof backend === 'string' && backend !== '' && typeof model === 'string' && model !== '') {
@@ -89,11 +81,24 @@ function cleanPicks(raw: unknown, roles: Record<string, true>): SeriesPlanPicks 
   return out;
 }
 
+/** The entries of `raw` whose key is a bloc of the card, kept by `keep`. */
+function perBloc<T>(raw: unknown, blocs: ReadonlySet<string>, keep: (value: unknown) => T | null): Record<string, T> {
+  const out: Record<string, T> = {};
+  if (!raw || typeof raw !== 'object') return out;
+  for (const [name, value] of Object.entries(raw as Record<string, unknown>)) {
+    if (!blocs.has(name)) continue;
+    const kept = keep(value);
+    if (kept !== null) out[name] = kept;
+  }
+  return out;
+}
+
 /**
- * The draft of this form, reduced to what still fits it: a group the new card
+ * The draft of this form, reduced to what still fits it: a bloc the new card
  * no longer has is dropped, not sent back to the agent. A model is kept as
  * long as it is well formed — the catalog it was picked from lives in the
  * same browser session, and the daemon validates the plan on its way back.
+ * A pipeline the list no longer has falls back on the card, visibly.
  */
 export function loadSeriesPlanDraft(
   storage: DraftStorage | null,
@@ -109,31 +114,18 @@ export function loadSeriesPlanDraft(
   }
   if (!raw || typeof raw !== 'object') return null;
   const stored = raw as Record<string, unknown>;
-  const groups = groupNames(form);
+  const blocs = new Set(planBlocNames(form.volets));
+  const landings = cleanLandings(stored.landings);
   const draft: SeriesPlanDraft = {
-    mode: typeof stored.mode === 'string' && Object.hasOwn(MODES, stored.mode) ? stored.mode as SeriesPlanMode : DEFAULT_SERIES_PLAN_MODE,
-    picks: cleanPicks(stored.picks, ROLES),
-    groupPicks: {},
-    groupCustom: {},
+    blocs: perBloc(stored.blocs, blocs, (v) => (isBlocChoice(v) ? v : null)),
+    picks: perBloc(stored.picks, blocs, (v) => {
+      const clean = cleanPicks(v);
+      return Object.keys(clean).length > 0 ? clean : null;
+    }),
+    notes: perBloc(stored.notes, blocs, (v) => (typeof v === 'string' && v !== '' ? v : null)),
     note: typeof stored.note === 'string' ? stored.note : '',
-    ...(typeof stored.branch === 'string' ? { branch: stored.branch } : {}),
-    ...(stored.branchKind === 'existing' || stored.branchKind === 'new' ? { branchKind: stored.branchKind } : {}),
-    ...(typeof stored.existing === 'string' && stored.existing !== '' ? { existing: stored.existing } : {}),
-    ...(stored.finish === 'merge' || stored.finish === 'keep' ? { finish: stored.finish } : {}),
-    ...(stored.resolvesIssues === true ? { resolvesIssues: true as const } : {}),
+    ...(landings ? { landings } : {}),
   };
-  if (stored.groupPicks && typeof stored.groupPicks === 'object') {
-    for (const [name, picks] of Object.entries(stored.groupPicks as Record<string, unknown>)) {
-      if (!groups.has(name)) continue;
-      const clean = cleanPicks(picks, GROUP_ROLES);
-      if (Object.keys(clean).length > 0) draft.groupPicks[name] = clean;
-    }
-  }
-  if (stored.groupCustom && typeof stored.groupCustom === 'object') {
-    for (const [name, custom] of Object.entries(stored.groupCustom as Record<string, unknown>)) {
-      if (groups.has(name) && custom === true) draft.groupCustom[name] = true;
-    }
-  }
   return hasContent(draft) ? draft : null;
 }
 

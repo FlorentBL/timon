@@ -51,7 +51,7 @@ export function AddProvider({ choice, onChoose, onBack, onAdded }: {
           return (
             <button key={id} type="button" role="radio" aria-checked={selected} data-add-choice={id} onClick={() => onChoose(id)}
               className={cn(
-                'flex items-start gap-3 rounded-xl bg-muted p-4 text-left transition-colors hover:bg-secondary focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary',
+                'flex items-start gap-3 rounded-xl bg-panel p-4 text-left transition-colors hover:bg-secondary focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary',
                 selected && 'ring-2 ring-primary',
               )}>
               <span className="flex size-9 shrink-0 items-center justify-center rounded-lg bg-background">
@@ -110,7 +110,7 @@ function AddEndpoint({ onAdded, onBack }: { onAdded: (providerId: string) => voi
         <h4 id="add-endpoint-title" className="m-0 text-sm font-semibold">{t('providerAdd.choices.endpoint.title')}</h4>
         <p className="m-0 max-w-[70ch] text-xs leading-relaxed text-muted-foreground">{t('providerAdd.endpoint.hint')}</p>
       </div>
-      <div className="rounded-xl bg-muted p-4">
+      <div className="rounded-xl bg-panel p-4">
         <EndpointFields form={form} protocols={protocols} patch={draft.patch} />
       </div>
       <div className="flex flex-wrap items-center gap-2">

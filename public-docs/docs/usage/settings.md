@@ -321,7 +321,7 @@ Appearance is laid out like the other settings pages: each section is a card of 
 
 **Dock icon** in Appearance, in the desktop app on macOS only, chooses the icon the Dock shows for Timon while the app runs: **Classic**, in Timon's colours, or **Dark**, in black and white. The change is immediate and kept for the next launches. Finder, and the Dock before Timon starts, keep the classic icon: it belongs to the signed app.
 
-**Widget style** in Appearance sets **No borders** and **Transparent background** for every widget at once, so a wallpaper with frosted glass takes one switch instead of one menu per widget. Switching one of them restyles every widget at once, including those you styled one by one; a choice you make afterwards from a widget's own gear menu is kept, and **Follow the site style** in that menu hands the widget back to the site's. Select an installed theme from Appearance. Installed themes that are not selected remain in the gallery without overriding the current palette. **Timon**, the brand theme, ships with the app in a dark and a light version: the website's violet-tinted night in dark, beige instead of greys in light, peach and copper accents. It is the theme of every account created from version 0.1.7 on; an account that existed before keeps the theme it had, and can switch to Timon here.
+**Widget style** in Appearance sets **No borders** and **Transparent background** for every widget at once, so a wallpaper with frosted glass takes one switch instead of one menu per widget. Switching one of them restyles every widget at once, including those you styled one by one; a choice you make afterwards from a widget's own gear menu is kept, and **Follow the site style** in that menu hands the widget back to the site's. Select an installed theme from Appearance. Installed themes that are not selected remain in Marketplace without overriding the current palette. **Timon**, the brand theme, ships with the app in a dark and a light version: the website's violet-tinted night in dark, a beige page with white cards, menus and fields in light (a white row turns light beige under the pointer), peach and copper accents. It is the theme of every account created from version 0.1.7 on; an account that existed before keeps the theme it had, and can switch to Timon here.
 
 Plugins can add fields to an existing tab or provide their own tab under **Plugins**. A manifest-only settings declaration generates a form automatically. Secret fields display whether a value is configured; they do not return the stored secret to the browser.
 
@@ -364,22 +364,36 @@ The vault disc and its calendar, mission history and statistics, chat empty stat
 
 For dictation in the chat and the cockpit's voice mode, see [Voice dictation](voice-dictation.md).
 
-**Settings → Interface → Voice dictation** can turn on a live voice conversation with your missions, powered by OpenAI GPT-Live. It is off by default.
+**Settings → Interface → Voice dictation** can turn on a live voice conversation with your missions, powered by OpenAI GPT-Live. It is off by default. It runs on your ChatGPT subscription, through the voice session of the Codex CLI. This is experimental and may stop working when Codex changes.
 
-1. Paste an OpenAI API key with access to GPT-Live and choose **Save to the vault**. The key is stored in the secrets vault as `OPENAI_GPT_LIVE_API_KEY`. Only Timon reads it, no agent receives it, and it is never shown again.
-2. Turn on **Enable conversation mode**.
+1. Install the [Codex CLI](https://developers.openai.com/codex/cli) (0.179.0 or later) on the computer that runs Timon, and sign in to it with ChatGPT.
+2. Turn on **Enable conversation mode**. The line below says whether Codex is ready, or what it lacks.
+
+Timon uses the Codex account your Codex missions would use. The voice session cannot read your project files and does no work of its own: your requests go to the mission, whatever its backend. It counts within the limits of your ChatGPT plan. One conversation runs per person, for 30 minutes at most, and it ends when you close the page. You need to be signed in with an account allowed to start missions.
 
 A conversation button then appears next to the mic in the chat composer. Click it and speak: GPT-Live handles the voice, with natural turn-taking and interruptions. It answers small talk and general questions itself, and hands everything that touches your projects, files, code, notes or memory, every action, and every fact worth checking to the mission. The mission's own agent does that work with its usual model, tools and project, writes its answer in the chat, and GPT-Live says it aloud. Long answers and code are cut short in speech, but they stay complete in the chat.
 
 While the conversation runs:
 
-- A sphere in the background shows whether GPT-Live is listening, speaking or waiting for the agent, with live captions of both of you above the composer. The chat stays usable underneath.
+- A small sun in the background, in the colours of your theme, shows whether GPT-Live is listening, speaking or waiting for the agent. It moves with the sound of whoever is talking, you or GPT-Live, and looks the same on a phone as on a computer; if your system asks for reduced motion, only its light answers. While you talk, the message box fades back behind it and the conversation stays fully readable. The box returns in full when you point at it, type in it or reach it with the keyboard; the button that ends the conversation never fades.
 - The whole spoken exchange is written into the conversation as it happens, in bubbles tagged **voice**: your words as transcribed, and what GPT-Live said. They stay in the mission's history and come back when you reopen it.
 - When GPT-Live hands a request over, the agent also receives the recent spoken exchanges, so it knows what "that" refers to. GPT-Live in turn starts each conversation with the latest messages of the chat.
 
 Click the button again, or the cross next to the status, to end the conversation. The microphone is released as soon as it ends.
 
-OpenAI bills voice time on your key (about $0.05 per minute at the time of writing). The mission itself keeps running on its usual backend.
+The voice speaks for the agent of the mission: it does not do the work itself. Ask it who is working and it names the agent, its backend and its model as they were when the conversation opened.
+
+On a phone, the screen stays on during a conversation where the browser allows it. Do not lock it: with the screen locked, the voice may stop reaching the phone, which is what happened when we tried on Android. It can be heard again once the phone is unlocked, and the agent's written answers are in the chat. A call left in the background without a sign ends after 10 minutes, and Timon says so when you come back to a call that ended. Timon also announces the call to the system, with a hang-up button where the phone shows one.
+
+If the voice arrives but the device does not play it, **Tap to hear the voice** appears above the composer.
+
+:::tip No sound on Android: check the call volume
+While the microphone is open, a phone can treat the conversation as a phone call. On Android, **call volume** is often a separate setting from **media volume**: turn it up in the phone's sound settings, or with the volume buttons during the conversation. The sound may also go to a connected Bluetooth or wired headset.
+:::
+
+Timon writes in its log (`[gpt-live] playback:`) what the player did, how smoothly the sun was drawn, and what kept arriving while the page was off screen, with no word of the conversation.
+
+**Speaking pace** sets how quickly the voice talks: **Calm**, **Normal** (natural and lively, the default) or **Fast**, for its own remarks as well as when it reads the agent's answers. The voice model is asked for that pace when a call opens, so a change applies from the next call, and it follows it more or less closely.
 
 ## Remote access
 

@@ -14,6 +14,7 @@ delete process.env.ANTHROPIC_BASE_URL;
 const { mountOfficialProviders } = await import('../../tests/helpers/official-providers.js');
 await mountOfficialProviders();
 const { upsertAgent } = await import('../agent.js');
+const { setSetting } = await import('../settings.js');
 const { buildInjections } = await import('../prompt-injections.js');
 const { registerFileProfile } = await import('../backends/registry.js');
 const { getBackend } = await import('../backends/index.js');
@@ -34,6 +35,13 @@ function claudeDialectProfile(id: string, env: Record<string, string>) {
 }
 
 upsertAgent({ name: 'inj-connectors', system_prompt: '# base prompt\n', config: { role: 'coder', project: 'inj-proj-connectors' } });
+
+test('blocked, the default: no profile announces account connectors', () => {
+  assert.equal(getBackend('claude').hostedConnectors, true);
+  assert.match(backendBlock('claude'), NONE);
+  assert.doesNotMatch(backendBlock('claude'), CONNECTORS);
+  setSetting('TIMON_ACCOUNT_CONNECTORS', 'allowed');
+});
 
 test('the claude profile on Anthropic\'s endpoint announces the account connectors', () => {
   assert.equal(getBackend('claude').hostedConnectors, true);

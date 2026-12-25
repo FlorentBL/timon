@@ -114,7 +114,7 @@ test('an id with surrounding spaces is trimmed, not passed through', async () =>
 
 test('the gallery no longer puts the plugin id in the URL', () => {
   const page = readFileSync(
-    join(dirname(fileURLToPath(import.meta.url)), '..', 'app', '(main)', 'plugins', 'plugins-client.tsx'),
+    join(dirname(fileURLToPath(import.meta.url)), '..', 'components', 'plugins-area', 'area-data.tsx'),
     'utf8',
   );
   assert.match(page, /fetch\('\/api\/ui\/plugins\/enabled'/);

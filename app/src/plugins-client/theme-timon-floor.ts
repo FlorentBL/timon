@@ -15,8 +15,10 @@
  * the kit's cacao "a touch too chocolate" next to timon-ai.com (05/11/2026),
  * so they take its hue (266°, `#16131a`), on the product's steps: with the
  * frame at 6.9% and the islands at 8.8% nothing stood apart, so the frame is
- * 4.5%, the islands 10.5%, the cards 13.5%, the menus 18.5%, the hover 22%. The light canvas leans beige, never neutral grey. In light the
- * peach cannot carry text, so the primary turns to a copper apricot.
+ * 4.5%, the islands 10.5%, the cards 13.5%, the menus 18.5%, the hover 22%.
+ * The light canvas leans beige, never neutral grey, and what sits on it
+ * (cards, menus, dialogs, fields) is white. In light the peach cannot carry
+ * text, so the primary turns to a copper apricot.
  *
  * A COPY of the tokens of the built-in theme plugin
  * (`plugins/theme-timon/lib/client.js`, the source of truth, which reloads
@@ -81,13 +83,22 @@ export const TIMON_THEME_TOKENS_CSS = `
 
 :root.light {
     --surface-0: 33 32% 93.2%;
-    --surface-1: 35 38% 97.6%;
+    --surface-1: 0 0% 100%;
     --surface-2: 33 30% 91.4%;
-    --surface-3: 35 40% 98.8%;
+    --surface-3: 0 0% 100%;
     --surface-4: 32 30% 88.4%;
     --surface-sunken: 33 30% 91.4%;
     --chrome: 32 24% 87.8%;
     --surface-chip: var(--surface-2);
+
+    /* Light only, absent from dark and from the product theme, where the
+     * components keep their own tint: fields and panels turn white, and a
+     * large window that holds panels takes the page's beige. */
+    --field: 0 0% 100%;
+    --field-alpha: 1;
+    --panel: 0 0% 100%;
+    --panel-alpha: 1;
+    --sheet: var(--surface-0);
 
     --shadow-1: 0 1px 2px hsl(15 30% 20% / 0.08);
     --shadow-2: 0 6px 18px -6px hsl(15 30% 20% / 0.14), 0 2px 6px -2px hsl(15 30% 20% / 0.08);
@@ -99,7 +110,7 @@ export const TIMON_THEME_TOKENS_CSS = `
     --card-foreground: 345 12% 13%;
     --popover: var(--surface-3);
     --popover-foreground: 345 12% 13%;
-    --primary: 21 48% 47.8%;
+    --primary: 21 48% 44%;
     --primary-foreground: 30 60% 97.5%;
     --secondary: var(--surface-4);
     --secondary-foreground: 345 12% 13%;
@@ -108,7 +119,7 @@ export const TIMON_THEME_TOKENS_CSS = `
     --accent: var(--primary);
     --accent-foreground: 30 60% 97.5%;
     --border: 30 24% 81.5%;
-    --input: 30 24% 81.5%;
+    --input: 30 18% 72%;
     --ring: var(--primary);
 
     --salmon: var(--primary);

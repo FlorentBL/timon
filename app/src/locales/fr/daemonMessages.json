@@ -3,7 +3,7 @@
     "merge_sha_missing": "{guard, select, code_self {Garde code-self : cette task doit merger sa propre branche. } other {}}Garde de merge : DONE est refusé sans merged_commit_sha — la branche n’a pas été mergée (ou le SHA n’a pas été enregistré). Clôturez avec `timon task done <id> --merged-sha <SHA>` (40 caractères hex ; voir `git rev-parse HEAD`), ou mettez ce sha complet dans votre commentaire.",
     "merge_sha_abbreviated": "{guard, select, code_self {Garde code-self : cette task doit merger sa propre branche. } other {}}Garde de merge : DONE est refusé sans merged_commit_sha — la branche n’a pas été mergée (ou le SHA n’a pas été enregistré). Votre commentaire contient {short}, qui ressemble à un SHA ABRÉGÉ : la garde n’accepte que la forme complète (40 caractères hex). Résolvez-le avec `git rev-parse {short}`, puis clôturez avec `timon task done <id> --merged-sha <SHA-40-hex>`.",
     "review_verdict_unparsable": "Verdict de review illisible dans le done_comment (attendu : un JSON avec \"verdict\" : \"pass\" ou \"changes_requested\"). done_comment reçu : {excerpt, select, none {(vide)} other {{excerpt}}}",
-    "verification_cap_reached": "Boucle de vérification : plafond de {max} itérations atteint sans verdict « pass ».\n\nDernière review : {reviewId}\nDernier retour :\n{feedback, select, none {(aucun)} other {{feedback}}}\n\nUne intervention humaine est nécessaire : débloquez la task à la main après relecture.",
+    "verification_cap_reached": "{bound, select, rounds {L'étape {step} a renvoyé le travail {max, plural, one {# fois} other {# fois}}, sa propre limite (les tours lancés par d'autres étapes ne comptent pas).} visits {Cette chaîne a déjà exécuté l'étape {step} {max, plural, one {# fois} other {# fois}}, son nombre de passages permis.} other {Boucle de vérification : plafond de {max} itérations atteint sans verdict « pass ».}}\n\nDernière review : {reviewId}\nDernier retour :\n{feedback, select, none {(aucun)} other {{feedback}}}\n\nCette chaîne ne lance plus de relecture, et sa première task ne peut pas repasser en attente. Si le travail est bon, mergez sa branche, puis « Marquer comme mergée » la première task de la chaîne. Sinon, créez une task de code avec les dernières remarques du relecteur et faites-y pointer les tasks qui en dépendent.",
     "backend_cannot_read_attachments": "Le backend `{backend}` ne peut pas lire les fichiers de cette machine (pas de capacité `attachments`), et cette task a {count, plural, one {# fichier joint} other {# fichiers joints}}. Confiez la task à un agent sur un backend local, posez un backend local sur la task (backend override), ou retirez les pièces jointes.",
     "backend_cannot_use_worktree": "Le backend `{backend}` ne travaille pas dans le dossier de Timon (pas de capacité `worktree`) : une task `{type}` ne peut pas y tourner. Confiez la task à un agent sur un backend local, ou posez un backend local sur la task (backend override) ou sur le rôle du projet.",
     "task_extras_widen": "Les extras de cette task donneraient à l’agent « {agent} », qui la lance, plus que ce qu’il détient : {refusal}. Retirez ces extras de la task, ou accordez-les d’abord à « {agent} », puis relancez la task.",
@@ -23,6 +23,12 @@
     "merge_held_no_verdict": "Merge retenu : la review {reviewId} est DONE mais son done_comment ne porte AUCUN verdict exploitable (attendu : une première ligne `verdict: pass` ou `verdict: changes_requested`). Sans verdict explicite, pas de merge. Faites clôturer de nouveau la review avec un verdict, ou débloquez la task à la main après avoir lu le diff.",
     "repair_wait_stalled": "La review {reviewId} du code {codeId} a demandé des changements, en attente de l’itération de réparation — aucune itération n’est apparue en {waited} min (limite {limit} min). La boucle de vérification n’en a pas créé (plafond d’itérations atteint, racine de la chaîne disparue, ou événement perdu). Créez l’itération de réparation à la main, ou relancez la review, puis débloquez cette task.",
     "git_missing_for_task": "git introuvable sur cette machine : les tasks code, review et merge d’un projet git ont besoin de git. Installez git, puis redémarrez Timon.",
+    "kanban_pipeline_unresolved": "Le pipeline Kanban « {pipeline} » avec lequel cette task a été créée n’existe plus, ou le compte de son propriétaire ne le voit plus. La task n’a pas été lancée : choisissez-lui un autre pipeline, puis relancez-la.",
+    "kanban_pipeline_template_unresolved": "L’étape « {step} » du pipeline Kanban « {pipeline} » avec lequel cette task a été créée vient d’un modèle d’étape qui n’existe plus, ou que le compte de son propriétaire ne voit plus. La task n’a pas été lancée : corrigez le pipeline ou choisissez-en un autre, puis relancez la task.",
+    "kanban_pipeline_adjustment_unfit": "Le projet {project} a ajusté le pipeline Kanban « {pipeline} » avec lequel cette task a été créée, et cet ajustement ne correspond plus au pipeline. La task n’a pas été lancée : corrigez ou réinitialisez l’ajustement dans les réglages du projet, puis relancez la task.",
+    "kanban_pipeline_step_agent_unavailable": "L’agent {agent} qui exécute l’étape {kind} du pipeline Kanban de cette task n’existe plus, n’est plus dans le projet de cette task, ou travaille dans un autre dépôt que le projet. La task n’a pas été lancée : choisissez un autre agent pour cette étape dans le pipeline, ou remettez l’agent dans le projet, puis relancez la task.",
+    "kanban_pipeline_step_agent_type_missing": "Aucun agent {agentType} du projet de cette task n’exécute l’étape {kind} de son pipeline Kanban. La task n’a pas été lancée : ajoutez un agent {agentType} au projet, puis remettez la task dans la file.",
+    "kanban_pipeline_step_agent_not_delegated":"La mission qui a créé cette task n’orchestre pas {agent}, qui exécute l’étape {kind} de son pipeline Kanban. La task n’a pas été lancée : laissez l’agent de cette mission orchestrer {agent}, ou choisissez un autre agent pour cette étape, puis relancez la task.",
     "integration_branch_unset": "Le mode d’intégration « {mode} » demande une branche d’intégration et la référence distante d’où la tirer (base « {branch} », référence distante « {baseRef} »). La task n’a pas été lancée : renseignez les deux sur la task, puis relancez-la.",
     "integration_branch_unavailable": "La branche d’intégration {branch} est indisponible : {detail}. La task n’a pas été lancée, et la branche n’est jamais tirée de la base locale à la place de {baseRef}. Corrigez le remote ou le nom de la branche, puis relancez la task.",
     "task_base_missing": "La base {base} n’existe pas dans le dépôt. La task n’a pas été lancée : une task {type} ne démarre jamais sans sa base. Créez la branche ou changez la base de la task, puis relancez-la.",
@@ -171,7 +177,7 @@
     },
     "plugin_spawn_requested": {
       "title": "Le plugin `{pluginId}` veut lancer des missions",
-      "body": "Il a appelé `{via}`, qui utilise les abonnements IA de cette machine. {unsigned, select, yes {Le plugin n’est pas signé. } other {}}Un superadmin peut examiner la demande dans Plugins."
+      "body": "Il a appelé `{via}`, qui utilise les abonnements IA de cette machine. {unsigned, select, yes {Le plugin n’est pas signé. } other {}}Un superadmin peut examiner la demande dans Marketplace."
     },
     "plugin_mcp_attach_requested": {
       "title": "Le plugin `{pluginId}` veut donner à l’agent `{agent}` le serveur MCP {server}",
@@ -204,6 +210,22 @@
     "plugin_failed": {
       "title": "Échec du plugin {id}"
     },
+    "plugins_revoked": {
+      "title": "{count, plural, one {Un plugin a été révoqué par Timon} other {# plugins ont été révoqués par Timon}}",
+      "body": "Ils ne s’exécutent plus, et leurs données sont conservées. Pour en désinstaller un, lancez la commande indiquée à côté.\n{list}"
+    },
+    "plugin_updates": {
+      "title": "{count, plural, one {Une mise à jour de plugin est disponible} other {# mises à jour de plugins sont disponibles}}",
+      "body": "Ouvrez Marketplace pour les examiner et les appliquer.\n{list}"
+    },
+    "plugin_updates_applied": {
+      "title": "{count, plural, one {Un plugin a été mis à jour} other {# plugins ont été mis à jour}}",
+      "body": "Leurs données et leurs réglages sont conservés. Marketplace peut remettre la version précédente.\n{list}"
+    },
+    "marketplace_revocations_stale": {
+      "title": "La liste des plugins révoqués n’est plus à jour",
+      "body": "Timon n’a pas reçu de liste à jour des plugins révoqués depuis le {since} ({days, plural, one {# jour} other {# jours}}). La dernière liste reste appliquée. Vérifiez que cette machine peut joindre la marketplace."
+    },
     "plugin_async_failure": {
       "title": "Plugin {pluginId} : une opération asynchrone a échoué",
       "body": "Timon a continué de tourner. Le plugin a laissé une erreur non gérée ; le journal du daemon en donne le détail. Mettez à jour ou désactivez le plugin si cela se répète."
@@ -219,6 +241,14 @@
     "secret_expiry_ended": {
       "title": "Le secret {name} a expiré",
       "body": "Depuis le {at, date, long}, aucune mission, aucun plugin ni aucun appel fait par Timon ne reçoit {name}. Ouvrez **Secrets** pour le prolonger, ou supprimez-le s’il ne sert plus."
+    },
+    "account_connectors_blocked": {
+      "title": "Les connecteurs claude.ai sont maintenant bloqués",
+      "body": "Timon bloque désormais les connecteurs de votre compte claude.ai ({count} trouvés) pour tous les agents. Pour les leur rendre, ouvrez Marketplace → Connecteurs MCP et activez « Autoriser » en bas de la page. En attendant, les agents, tâches et routines qui en demandaient un tournent sans lui."
+    },
+    "account_connectors_blocked_notes": {
+      "title": "Les connecteurs claude.ai sont maintenant bloqués",
+      "body": "Timon bloque désormais les connecteurs de votre compte claude.ai ({count} trouvés) pour tous les agents. Pour les leur rendre, ouvrez Marketplace → Connecteurs MCP et activez « Autoriser » en bas de la page. En attendant, les agents, tâches et routines qui en demandaient un tournent sans lui. Votre connecteur de notes ({name}) en fait partie : les agents de tâche et le bibliothécaire ne l’ont plus."
     },
     "main_seat_empty": {
       "title": "Aucun orchestrateur principal",
@@ -346,7 +376,7 @@
       "body": "{why}. L'app web n'a pas pu rester lancée. Cherchez dans les journaux du daemon l'erreur de démarrage, le code de sortie et le signal. Une fois corrigé, `timon app restart` ou la réouverture de l'app desktop la relance."
     },
     "layout_proposal_to_review": {
-      "title": "{kind, select, widgets {Disposition de widgets} islands {Disposition d'îlots} island_arrangement {Agencement d'îlots} nav {Menu} navigate {Navigation} trigger {Déclencheur} computer_use {Accès computer-use} other {Disposition}} à examiner : {agent}",
+      "title": "{kind, select, widgets {Disposition de widgets} islands {Disposition d'îlots} island_arrangement {Agencement d'îlots} nav {Menu} navigate {Navigation} trigger {Déclencheur} computer_use {Accès computer-use} kanban_pipeline {Pipeline Kanban} kanban_step {Étape Kanban} other {Disposition}} à examiner : {agent}",
       "body": "{mission}{project, select, none {} other { ({project})}}{note, select, none {} other { — {note}}}"
     },
     "forge_proposal_pending": {
@@ -393,9 +423,35 @@
       "title": "{pr, select, none {Branche d'intégration fermée : {branch}} other {Pull request fermée : {branch}}}",
       "body": "{branch} n'a pas atterri dans {target} : rien ne se ferme et les branches sont gardées. Son pilote décide de la suite."
     },
+    "integration_takeover": {
+      "title": "Pull request à reprendre : {branch}",
+      "body": "Le pipeline de {branch} a utilisé toutes les réparations automatiques de sa pull request {pr} : reprenez le job à la main."
+    },
     "mcp_server_left_out": {
       "title": "Serveur MCP `{serverId}` laissé de côté",
       "body": "Timon n’a pas pu démarrer le serveur MCP `{serverId}` pour cette mission ({cause, select, vault {ses variables sont illisibles dans le coffre de secrets} mission_limit {cette mission fait déjà tourner {max} serveurs MCP relayés} daemon_limit {le daemon fait déjà tourner {max} serveurs MCP relayés, sa limite (à relever dans les réglages, « Serveurs MCP relayés »)} restarts {il a redémarré trop souvent} stopped {son pont a été arrêté} other {{detail}}}) : l’agent tourne sans lui. Ses variables n’ont pas été transmises à l’agent."
+    },
+    "approval_requested": {
+      "title": "Une étape attend votre validation",
+      "body": "{title} : l'étape {step} est terminée et attend votre décision. Validez-la ou demandez des changements depuis la tâche sur le tableau."
+    },
+    "human_step_waiting": {
+      "title": "Une étape vous attend",
+      "body": "{title} : l'étape {step} vous attend. Ouvrez cette carte pour remplir son formulaire."
+    },
+    "human_step_assignee_unavailable": "L'étape {step} attend un compte qui n'existe plus ou est désactivé. Choisissez une autre personne dans le pipeline, ou laissez un superadmin fermer l'étape une fois la tâche remise dans la file.",
+    "publication_approval_requested": {
+      "title": "Une pull request attend votre validation",
+      "body": "{title} : rien de {branch} n'est poussé tant que vous n'avez pas validé sa pull request. Validez-la ou demandez des changements depuis la tâche sur le tableau."
+    },
+    "publication_changes_requested": "Une personne a demandé des changements avant la publication de la pull request de {branch} : rien n'a été poussé. Faites les changements dont le job a besoin, puis relancez cette tâche : elle redemande la validation.",
+    "approval_cap_reached": "Une personne a de nouveau demandé des changements à l'étape {asked}. {bound, select, visits {Cette chaîne a déjà exécuté l'étape {step} {max, plural, one {# fois} other {# fois}}, son nombre de passages permis.} other {L'étape {step} a renvoyé le travail {max, plural, one {# fois} other {# fois}}, sa propre limite (les tours lancés par d'autres étapes ne comptent pas).}} Une intervention humaine est nécessaire.",
+    "chain_loop_bound_reached": "{bound, select, visits {Cette chaîne a déjà exécuté l'étape {step} {max, plural, one {# fois} other {# fois}}, son nombre de passages permis.} other {L'étape {step} a renvoyé le travail {max, plural, one {# fois} other {# fois}}, sa propre limite (les tours lancés par d'autres étapes ne comptent pas).}} La chaîne s'est arrêtée après la tâche {taskId}. Une intervention humaine est nécessaire : débloquez la tâche à la main après relecture.",
+    "chain_review_no_code": "Étape {step} : aucune relecture n'a pu être créée après la tâche {taskId}, car la chaîne n'a aucune tâche de code terminée à relire. Une intervention humaine est nécessaire.",
+    "chain_review_no_reviewer": "Étape {step} : aucune relecture n'a pu être créée après la tâche {taskId}, car aucun relecteur n'a été trouvé pour le projet de cette tâche. Attribuez un relecteur au projet, puis décidez de la suite.",
+    "approval_changes_waiting": {
+      "title": "Changements demandés, la chaîne attend : {title}",
+      "body": "Une personne a demandé des changements sur l'étape {step} de la tâche {taskId}, et le pipeline n'a aucune transition d'échec qui y répond. La chaîne attend que son pilote décide de la suite."
     }
   }
 }

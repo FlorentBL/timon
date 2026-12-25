@@ -7,6 +7,7 @@
   "timon": {
     "id": "example-team",
     "apiVersion": 21,
+    "categories": ["agents"],
     "kind": "team",
     "label": "Writing team",
     "description": "An editor, a writer and a proofreader who turn a brief into a finished article.",

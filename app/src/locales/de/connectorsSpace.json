@@ -1,0 +1,218 @@
+{
+  "connectorsSpace": {
+    "account": {
+      "title": "Aus Ihrem claude.ai-Konto",
+      "found": "{count, plural, one {# Konnektor gefunden} other {# Konnektoren gefunden}}",
+      "allowed": "Ihre Claude-Agenten können sie nutzen.",
+      "blocked": "Gesperrt: Kein Agent kann sie nutzen.",
+      "showList": "Liste anzeigen",
+      "hideList": "Liste ausblenden",
+      "remove": "Aus Timon entfernen",
+      "removedToast": "Aus Timon entfernt. Zurückholen auf der Seite des Anbieters Anthropic.",
+      "allow": "Erlauben",
+      "allowLabel": "Die claude.ai-Konnektoren erlauben",
+      "notes": "Ihr Notiz-Konnektor ({name}) gehört dazu: Task-Agenten und der Bibliothekar haben ihn nicht.",
+      "locked": "Durch die Umgebung oder die Konfigurationsdatei festgelegt."
+    },
+    "state": {
+      "unchecked": "Noch nicht geprüft",
+      "available": "Nicht verbunden",
+      "signin": "Anmeldung nötig",
+      "expired": "Erneut anmelden",
+      "failed": "Antwortet nicht",
+      "held": "Tresor nötig",
+      "signinNote": "Du hast dich noch nicht angemeldet, deshalb können Agents ihn nicht nutzen.",
+      "expiredNote": "Die Anmeldung ist abgelaufen oder wurde abgelehnt. Melde dich erneut an, um den Zugriff wiederherzustellen.",
+      "failedNote": "Beim letzten Versuch von Timon kam keine Antwort.",
+      "claudeSignIn": "Melde dich über Claude an: Timon kann das nicht für dich tun.",
+      "connected": "Verbunden"
+    },
+    "origin": {
+      "catalog": "Offizieller Konnektor",
+      "manual": "Auf diesem Rechner hinzugefügt",
+      "plugin": "Von einem Plugin mitgebracht",
+      "google": "Google-Konnektor",
+      "claude_ai": "Aus deinem claude.ai-Konto",
+      "claude_cli": "Aus deiner lokalen Claude-Konfiguration",
+      "agent": "Vom Agent {agent} hinzugefügt"
+    },
+    "remove": {
+      "unknown": "Agents, die ihn nutzen, verlieren seine Werkzeuge beim nächsten Start.",
+      "nobody": "Kein Agent nutzt ihn.",
+      "losers": "Diese Agents verlieren seine Werkzeuge beim nächsten Start: {agents}.",
+      "disconnect": "Timon entfernt seinen Server, mitsamt Schlüssel, falls vorhanden.",
+      "all": "Alle deine Agents verlieren seine Werkzeuge beim nächsten Start."
+    },
+    "agents": {
+      "loadFailed": "Timon konnte deine Agents nicht laden. Du kannst sie später auswählen.",
+      "none": "Du hast noch keinen Agent, dem du ihn geben kannst.",
+      "failed": "Einige Agents konnten nicht aktualisiert werden: {error}",
+      "count": "{count, plural, one {# Agent} other {# Agents}}"
+    },
+    "connect": {
+      "title": "{name} verbinden",
+      "oauth": "Du meldest dich bei {publisher} an: Timon sieht dein Passwort nie.",
+      "continue": "Weiter zu {publisher}",
+      "retry": "Erneut versuchen"
+    },
+    "repair": {
+      "secrets": "Geheimnisse öffnen",
+      "google": "Google-Einstellungen",
+      "signin": "Anmelden",
+      "reconnect": "Neu verbinden",
+      "plugin": "Plugin öffnen",
+      "key": "Schlüssel ersetzen",
+      "edit": "Einstellungen prüfen",
+      "named": "{action}: {name}"
+    },
+    "edit": "Bearbeiten",
+    "editNamed": "{name} bearbeiten",
+    "deleteNamed": "{name} löschen",
+    "card": {
+      "connectNamed": "{name} verbinden",
+      "reconnectNamed": "{name} neu verbinden"
+    },
+    "home": {
+      "title": "Deine Agents arbeiten in deinen Werkzeugen",
+      "manage": "Verwalten",
+      "nothing": "Noch nichts verbunden. Wähle unten einen Dienst oder füge deinen eigenen MCP-Server hinzu.",
+      "nothingReadOnly": "Noch nichts verbunden. Bitte einen Administrator, einen Dienst zu verbinden."
+    },
+    "bento": {
+      "label": "Wozu Konnektoren dienen",
+      "see": "{name} ansehen",
+      "askTitle": "Frag, und er sieht nach",
+      "askText": "Sobald du einen Dienst verbindest, lesen deine Agents darin und handeln dort, wenn du sie darum bittest."
+    },
+    "connected": {
+      "empty": "Noch nichts verbunden"
+    },
+    "outcome": {
+      "done": "{name} ist verbunden.",
+      "failed": "Anmeldung bei {name} fehlgeschlagen: {error}"
+    },
+    "page": {
+      "overview": "Überblick",
+      "agents": "Agents",
+      "tools": "Werkzeuge",
+      "usedBy": "Genutzt von",
+      "usedByNobody": "Noch kein Agent",
+      "lastSeen": "Zuletzt erreicht",
+      "endpoint": "MCP-Endpunkt",
+      "google": "Diesen Server verwaltest du über den Google-Konnektor.",
+      "env": "Umgebungsvariablen: {names}. Ihre Werte bleiben verborgen.",
+      "headers": "Header: {names}. Ihre Werte bleiben verborgen.",
+      "shadows": "Dieser Server nutzt die ID des offiziellen Konnektors {name}. Lösche ihn, um diesen zu verbinden.",
+      "agentsClaude": "Claude aktiviert ihn für die Agents, die auf Claude laufen. Du kannst ihn pro Agent in der Chat-Seitenleiste abschalten.",
+      "agentsFirst": "Verbinde ihn zuerst und wähle dann, wer ihn nutzen darf.",
+      "agentsUnknown": "Dein Konto kann nicht sehen, welche Agents ihn nutzen.",
+      "agentsReadOnly": "Nur wer Agents verwaltet, kann das ändern.",
+      "agentsNextStart": "Änderungen gelten ab dem nächsten Start eines Agents."
+    },
+    "copy": "Kopieren",
+    "copyNamed": "Kopieren: {name}",
+    "copied": "Kopiert",
+    "copyFailed": "Kopieren fehlgeschlagen",
+    "access": {
+      "title": "Wer darf ihn nutzen?",
+      "all": "Ganz Timon",
+      "allHint": "Alle deine Agents, auch die, die du später anlegst.",
+      "some": "Bestimmte Agents",
+      "someHint": "Du wählst, welche.",
+      "chosen": "{count, plural, one {# ausgewählt} other {# ausgewählt}}",
+      "search": "Agent oder Projekt suchen",
+      "wholeProject": "Ganzes Projekt",
+      "removeProject": "Entfernen",
+      "wholeProjectNamed": "Dem ganzen Projekt {name} geben",
+      "removeProjectNamed": "Dem Projekt {name} entziehen",
+      "noMatch": "Kein Agent mit diesem Namen.",
+      "leaveOut": "Entferne den Haken, um einen Agent auszunehmen.",
+      "noProject": "Ohne Projekt"
+    },
+    "add": {
+      "title": "MCP-Server hinzufügen",
+      "intro": "Füge ein, was die Dokumentation des Dienstes angibt. Timon erkennt den Rest.",
+      "pasteLabel": "Adresse, Befehl oder Konfiguration",
+      "pasteHere": "Eine Adresse, ein Befehl oder ein Konfigurationsblock",
+      "unread": "Timon erkennt diesen Text nicht. Erwartet wird eine https-Adresse, ein Befehl wie npx oder ein JSON-Block.",
+      "byHand": "Von Hand ausfüllen",
+      "tryWith": "Ausprobieren mit",
+      "example": {
+        "address": "Eine Adresse",
+        "command": "Ein Befehl",
+        "config": "Eine Konfiguration"
+      },
+      "several": "{count, plural, one {# Server in diesem Block} other {Dieser Block beschreibt # Server. Wähle einen.}}",
+      "nameLabel": "Name des Servers",
+      "namePlaceholder": "Server benennen",
+      "localCommand": "Programm auf diesem Computer · {command}",
+      "local": "Programm auf diesem Computer",
+      "onlineHost": "Online-Dienst · {host}",
+      "online": "Online-Dienst",
+      "kind": "Art des Servers",
+      "inVault": "Im Tresor aufbewahrt",
+      "kept": "Gespeichert: zum Ersetzen tippen",
+      "pasteValue": "Wert einfügen",
+      "folderOrFile": "Ordner oder Datei",
+      "tabs": {
+        "label": "Servereinstellungen",
+        "essential": "Wesentliches",
+        "connection": "Verbindung",
+        "details": "Details",
+        "missing": "Ein Wert fehlt"
+      },
+      "description": "Beschreibung",
+      "descriptionHint": "Was dieser Server ermöglicht",
+      "address": "Adresse",
+      "command": "Befehl",
+      "headers": "Header",
+      "variables": "Variablen",
+      "optional": "Optional",
+      "pairName": "Name",
+      "pairValue": "Wert",
+      "removePair": "{name} entfernen",
+      "addHeader": "Header hinzufügen",
+      "addVariable": "Variable hinzufügen",
+      "id": "Kennung",
+      "idHint": "Aus dem Namen gebildet",
+      "badId": "Die Kennung darf nur Kleinbuchstaben, Ziffern, Punkte, Binde- und Unterstriche enthalten.",
+      "takenId": "Diese Kennung wird bereits verwendet. Wähle eine andere.",
+      "submit": "Prüfen und hinzufügen",
+      "checking": "Wird geprüft…",
+      "checkingNote": "Beim ersten Start mit npx wird das Programm eventuell geladen; das kann bis zu zwei Minuten dauern.",
+      "failedTitle": "{name} hat die Prüfung nicht bestanden",
+      "stricter": "Die Prüfung startet das Programm stärker eingeschränkt als eine Mission: Es kann hier scheitern und bei deinen Agents trotzdem laufen.",
+      "anyway": "Trotzdem hinzufügen",
+      "fix": "Korrigieren",
+      "untried": "Ohne bestandene Prüfung hinzugefügt."
+    },
+    "check": {
+      "unreachable": "Timon konnte ihn nicht erreichen. Prüfe Adresse oder Befehl.",
+      "command_not_found": "Das Programm des Befehls ist auf diesem Computer nicht vorhanden.",
+      "key_refused": "Der Dienst hat den Schlüssel abgelehnt.",
+      "timeout": "Die Antwort hat zu lange gedauert.",
+      "not_mcp": "Es kam eine Antwort, aber nicht wie von einem MCP-Server.",
+      "address_refused": "Dein Konto darf keine Adressen auf diesem Computer oder im lokalen Netz prüfen.",
+      "launch_refused": "Timon hat das Programm nicht gestartet: Die Prüfung ist dafür nicht erlaubt."
+    },
+    "done": {
+      "title": "{name} ist bereit",
+      "everyone": "Alle deine Agents können ihn nutzen.",
+      "one": "{name} kann ihn nutzen.",
+      "many": "{count, plural, one {# Agent kann ihn nutzen.} other {# Agents können ihn nutzen.}}",
+      "tools": "{count, plural, one {# Werkzeug gefunden} other {# Werkzeuge gefunden}}",
+      "close": "Fertig"
+    },
+    "wait": {
+      "title": "Bei {publisher} abschließen",
+      "text": "Eine Anmeldeseite wurde geöffnet. Komm danach hierher zurück: Dieses Fenster aktualisiert sich selbst.",
+      "pending": "Warten auf deine Zustimmung",
+      "reopen": "Seite erneut öffnen"
+    },
+    "editor": {
+      "title": "{name} bearbeiten",
+      "oauthHint": "Verlangt der Server eine Anmeldung, autorisiere sie hier: {brand} speichert die Tokens auf diesem Computer und sendet sie selbst. Kein Authorization-Header nötig.",
+      "idFixed": "Nicht änderbar"
+    }
+  }
+}

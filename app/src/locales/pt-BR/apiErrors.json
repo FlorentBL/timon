@@ -61,6 +61,7 @@
     "attachment_invalid": "Anexo inválido.",
     "attachment_not_found": "Anexo não encontrado.",
     "attachment_write_failed": "Não foi possível armazenar o arquivo. Tente novamente.",
+    "todo_other_project": "Esta ideia pertence a outro projeto. Esta conversa só pode abrir os arquivos das ideias do próprio projeto.",
     "sha_invalid": "O id do commit deve ter de 7 a 40 caracteres hexadecimais.",
     "task_not_mergeable": "Somente uma tarefa de código ou de merge pode ser marcada como integrada.",
     "task_delete_failed": "Não foi possível excluir a tarefa. Tente novamente.",

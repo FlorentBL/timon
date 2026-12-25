@@ -4,6 +4,7 @@ import Link from 'next/link';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Package, TriangleAlert, X } from 'lucide-react';
 import { ProjectBadge } from '@/components/project-badge';
+import { mcpGiven, toggledMcp } from '@/lib/mcp-grant';
 import { agentToOpen } from '@/lib/main-agent';
 import { RoleManager } from '@/components/role-manager';
 import { Button } from '@/components/ui/button';
@@ -29,6 +30,7 @@ import { agentPermissionMode, PermissionModeField } from './permission-mode-fiel
 import { AgentApprovals } from '@/components/agent-editor/agent-approvals';
 import { BackendLimitsBadge } from '@/components/backend-limits-badge';
 import { t } from '@/lib/i18n';
+import { accountConnectorsBlocked, type AccountConnectorsState } from '@/lib/account-connectors';
 import { ComputerJournal } from './computer-use-setup';
 import { ComputerUseTarget } from './computer-use-target';
 import { ComputerUseApps } from './computer-use-apps';
@@ -86,6 +88,7 @@ import { RoleSvg } from '@/components/role-svg';
 import { useCapabilities } from '@/lib/capabilities';
 import { builtinMcpServers } from './builtin-mcp';
 import { sharedGet } from '@/lib/shared-read';
+import { installedHref } from '@/lib/plugins-routes';
 import { latestAnswers } from '@/lib/latest-answers';
 
 type AgentSummary = {
@@ -199,6 +202,8 @@ type McpSummary = {
    *  Other/undefined = TIMON-managed (stdio/http defined in /mcp), opt-in
    *   via mcp_servers. */
   source?: string;
+  /** 'all' = given to all of Timon: on unless excluded, like the externals. */
+  scope?: 'all' | 'agents';
 };
 
 type Draft = {
@@ -422,6 +427,8 @@ export function AgentEditor({ agent, isNew, onClose, onDirtyChange, initialTab }
   const [agents, setAgents] = useState<AgentSummary[]>([]);
   const [skills, setSkills] = useState<Skill[]>([]);
   const [mcpServers, setMcpServers] = useState<McpSummary[]>([]);
+  // The global switch over the claude.ai account connectors: it holds over each agent's picks.
+  const [connectorsBlocked, setConnectorsBlocked] = useState(false);
   const [roles, setRoles] = useState<RoleSpec[]>([]);
   const [projects, setProjects] = useState<ProjectSummary[]>([]);
   const [teams, setTeams] = useState<{ id: string; name: string; color: string | null }[]>([]);
@@ -509,7 +516,10 @@ export function AgentEditor({ agent, isNew, onClose, onDirtyChange, initialTab }
     // Skills are not read here: the effect on the draft's folder owns that
     // list (it adds the project's own), and an answer without the folder
     // landing after it would take them away.
-    catalog<McpSummary>('/api/ui/mcp', (j) => j.servers, setMcpServers);
+    catalog<McpSummary>('/api/ui/mcp', (j) => {
+      setConnectorsBlocked(accountConnectorsBlocked(j.account_connectors as AccountConnectorsState | undefined));
+      return j.servers;
+    }, setMcpServers);
     catalog<RoleSpec>('/api/ui/agent-roles', (j) => j.roles, setRoles);
     catalog<ProjectSummary>('/api/ui/projects', (j) => j.projects, setProjects);
     catalog<{ id: string; name: string; color: string | null }>('/api/ui/teams', (j) => j.teams, setTeams);
@@ -907,25 +917,12 @@ export function AgentEditor({ agent, isNew, onClose, onDirtyChange, initialTab }
     updateDraft(list, next);
   }
 
-  /** Generic toggle for an MCP server. Externals (claude.ai) are enabled
-   *  by default → flipped in excludedMcp (opt-out). Internals
-   *  (TIMON-managed) are disabled by default → flipped in mcpServers
-   *  (opt-in). Mirrors the same logic in chat-client.tsx toggleMcp(). */
   function toggleMcp(id: string) {
-    if (!draft) return;
     const m = mcpServers.find((x) => x.id === id);
-    const external = m?.source === 'claude_ai' || m?.transport_type === 'external';
-    if (external) {
-      const ex = draft.excludedMcp.includes(id)
-        ? draft.excludedMcp.filter((x) => x !== id)
-        : [...draft.excludedMcp, id];
-      updateDraft('excludedMcp', ex);
-    } else {
-      const cur = draft.mcpServers.includes(id)
-        ? draft.mcpServers.filter((x) => x !== id)
-        : [...draft.mcpServers, id];
-      updateDraft('mcpServers', cur);
-    }
+    if (!draft || !m) return;
+    const next = toggledMcp(m, { mcp_servers: draft.mcpServers, excluded_mcp_servers: draft.excludedMcp });
+    if (next.mcp_servers) updateDraft('mcpServers', next.mcp_servers);
+    if (next.excluded_mcp_servers) updateDraft('excludedMcp', next.excluded_mcp_servers);
   }
 
   async function save() {
@@ -1160,7 +1157,7 @@ export function AgentEditor({ agent, isNew, onClose, onDirtyChange, initialTab }
             {fromPack && (
               <p className="m-0 mt-1 flex flex-wrap items-center gap-2 text-[11px] text-muted-foreground">
                 <Link
-                  href={`/plugins?t=team&q=${encodeURIComponent(fromPack.id)}`}
+                  href={installedHref({ q: fromPack.id, t: 'team' })}
                   className="inline-flex items-center gap-1 rounded-md bg-primary/10 px-2 py-0.5 font-medium text-primary hover:bg-primary/15"
                 >
                   <Package className="size-3" aria-hidden />
@@ -1208,7 +1205,7 @@ export function AgentEditor({ agent, isNew, onClose, onDirtyChange, initialTab }
                 className={cn(
                   'shrink-0 whitespace-nowrap rounded-md px-3.5 py-1.5 text-[11.5px] font-semibold uppercase tracking-[0.1em] transition-all',
                   tab === step
-                    ? 'bg-background text-foreground shadow'
+                    ? 'bg-field-page text-foreground shadow'
                     : 'text-muted-foreground hover:text-foreground',
                 )}
               >
@@ -1703,9 +1700,9 @@ export function AgentEditor({ agent, isNew, onClose, onDirtyChange, initialTab }
               {skills.length === 0 ? (
                 <p className="text-[11.5px] text-muted-foreground/70">
                   {t('editPage.skillsEmpty')}{' '}
-                  <Link href="/skills" className="text-primary">
+                  <Link href="/plugins/skills" className="text-primary">
                     {/* i18n-exempt: route path */}
-                    /skills
+                    /plugins/skills
                   </Link>
                   .
                 </p>
@@ -1832,43 +1829,47 @@ export function AgentEditor({ agent, isNew, onClose, onDirtyChange, initialTab }
               </div>
               <p className="text-[12px] text-muted-foreground">
                 {t('editPage.mcpIntro')}{' '}
-                <Link href="/mcp" className="text-primary">
+                <Link href="/plugins/connectors" className="text-primary">
                   {/* i18n-exempt: route path */}
-                  /mcp
+                  /plugins/connectors
                 </Link>
                 .
               </p>
               {mcpServers.length === 0 ? (
                 <p className="text-[11.5px] text-muted-foreground/70">
                   {t('editPage.mcpEmpty')}{' '}
-                  <Link href="/mcp" className="text-primary">
+                  <Link href="/plugins/connectors" className="text-primary">
                     {/* i18n-exempt: route path */}
-                    /mcp
+                    /plugins/connectors
                   </Link>
                   .
                 </p>
               ) : (
                 <div className="flex flex-wrap gap-1.5">
+                  {connectorsBlocked && mcpServers.some((s) => s.source === 'claude_ai') && (
+                    <p className="basis-full text-[11.5px] text-muted-foreground">{t('editPage.mcpAccountConnectorsBlocked')}</p>
+                  )}
                   {mcpServers.map((s) => {
-                    const external = s.source === 'claude_ai' || s.transport_type === 'external';
-                    // Externals: ON = not in excludedMcp. Internals: ON = in mcpServers.
-                    const on = external
-                      ? !draft.excludedMcp.includes(s.id)
-                      : draft.mcpServers.includes(s.id);
+                    const sealedOff = connectorsBlocked && s.source === 'claude_ai';
+                    const on = !sealedOff && mcpGiven(s, { mcp_servers: draft.mcpServers, excluded_mcp_servers: draft.excludedMcp });
                     return (
                       <button
                         key={s.id}
                         type="button"
                         onClick={() => toggleMcp(s.id)}
+                        disabled={sealedOff}
                         title={`${s.transport_type} · ${t('mcpPage.toolCount', { count: s.tools_count })}`}
                         className={cn(
-                          'rounded-md border px-2.5 py-1 text-[11.5px] transition-colors',
+                          'rounded-md border px-2.5 py-1 text-[11.5px] transition-colors disabled:cursor-not-allowed disabled:opacity-60',
                           on
                             ? 'border-primary bg-primary/15 text-primary'
                             : 'border-border bg-muted/40 text-muted-foreground hover:text-foreground',
                         )}
                       >
                         {s.name || s.id}
+                        {s.scope === 'all' && (
+                          <span className="ml-1.5 text-[10px] opacity-70">{t('connectorsSpace.access.all')}</span>
+                        )}
                         <span className="ml-1.5 text-[10px] opacity-70">
                           ({s.tools_count})
                         </span>
@@ -2081,7 +2082,7 @@ function SkillModeList({ checked, modes, weights, readsOnDemand, excluded, onCha
                     onClick={() => onChange(id, m)}
                     className={cn(
                       'rounded-full px-2.5 py-0.5 text-[11px] transition-colors disabled:cursor-default',
-                      mode === m ? 'bg-background text-foreground shadow-sm' : 'text-muted-foreground hover:text-foreground disabled:opacity-60 disabled:hover:text-muted-foreground',
+                      mode === m ? 'bg-field-page text-foreground shadow-sm' : 'text-muted-foreground hover:text-foreground disabled:opacity-60 disabled:hover:text-muted-foreground',
                     )}
                   >
                     {t(m === 'include' ? 'editPage.skillModeInclude' : 'editPage.skillModeImport')}

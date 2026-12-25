@@ -89,7 +89,7 @@ export function IdentityDocs({ agent, systemPrompt, onSystemPrompt, docs, onDoc,
               <button type="button" aria-current={shown === name} onClick={() => pick(name)}
                 className={cn(
                   'flex w-full flex-col gap-0.5 rounded-lg border px-2.5 py-1.5 text-left',
-                  shown === name ? 'border-primary/60 bg-primary/5' : 'border-border bg-card/40 hover:border-primary/40',
+                  shown === name ? 'border-primary/60 bg-primary/5' : 'border-border bg-panel-card/40 hover:border-primary/40',
                 )}>
                 <span /* code-font: file name */ className="break-all font-mono text-[12px]">{name}</span>
                 <span className="text-[10.5px] text-muted-foreground">{t(`identityDocs.what.${docKey(name)}`)}</span>
@@ -136,7 +136,7 @@ export function IdentityDocs({ agent, systemPrompt, onSystemPrompt, docs, onDoc,
             onBlur={() => { if (!draftName.trim()) setNaming(false); }}
             aria-label={t('identityDocs.newName')}
             placeholder={t('identityDocs.newName')}
-            /* code-font: file name input */ className="rounded-md border border-border bg-background px-2 py-1.5 font-mono text-[12px] outline-none focus:border-primary/60 [@media_(pointer:coarse)]:text-[16px]"
+            /* code-font: file name input */ className="rounded-md border border-border bg-field-page px-2 py-1.5 font-mono text-[12px] outline-none focus:border-primary/60 [@media_(pointer:coarse)]:text-[16px]"
           />
         ) : (
           <button type="button" disabled={!agent} onClick={() => setNaming(true)}

@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useSyncExternalStore } from 'react';
+import { createContext, useContext, useEffect, useSyncExternalStore } from 'react';
 import {
   isLayoutSurfaceAllowed,
   isModuleOn,
@@ -26,6 +26,18 @@ export function registerProductLayout(caps: Capabilities | null): (() => void) |
   return register({ slot: 'root', pluginId: UI_LAYOUT_MODULE, fallback: true }, AppFrame);
 }
 
+const NextTree = createContext<React.ReactNode>(null);
+
+/**
+ * The Next subtree, read from context so that this component keeps ONE identity.
+ * A component made anew for each `children` was a new type to React: a
+ * navigation that handed the layout a fresh subtree unmounted the whole page,
+ * its own header and sidebar included, and painted it again from nothing.
+ */
+function NextPage(): React.ReactElement {
+  return <ModulePageGate>{useContext(NextTree)}</ModulePageGate>;
+}
+
 /**
  * The `(main)` frame: registers `AppFrame` on `root`, hands the Next subtree
  * to the `page` slot, and paints the frame.
@@ -49,13 +61,16 @@ export function SlotRoot({ children }: { children: React.ReactNode }): React.Rea
 
   useEffect(() => registerProductLayout(caps), [caps, uiLayoutOn]);
   useEffect(() => {
-    if (!slotEntries('root').length || !pageDeclared) return;
-    const Page = () => <ModulePageGate>{children}</ModulePageGate>;
-    try { return register({ slot: 'page', pluginId: 'next-router', key: NEXT_ROUTER_KEY }, Page); } catch { return; }
-  }, [children, pageDeclared]);
+    if (!pageDeclared) return;
+    try { return register({ slot: 'page', pluginId: 'next-router', key: NEXT_ROUTER_KEY }, NextPage); } catch { return; }
+  }, [pageDeclared]);
 
   const root = slotEntries('root')[0];
   if (!root) return <div className="p-6 text-sm text-muted-foreground">{t('slotRoot.noLayout')}</div>;
   const Root = root.Component;
-  return <PluginBoundary pluginId={root.pluginId}><Root /></PluginBoundary>;
+  return (
+    <NextTree.Provider value={children}>
+      <PluginBoundary pluginId={root.pluginId}><Root /></PluginBoundary>
+    </NextTree.Provider>
+  );
 }

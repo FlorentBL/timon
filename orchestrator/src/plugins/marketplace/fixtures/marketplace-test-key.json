@@ -1,0 +1,7 @@
+{
+  "comment": "TEST key of the marketplace contract fixtures. Never trusted in production.",
+  "keyId": "timon-marketplace-test",
+  "alg": "ed25519",
+  "publicKeyPem": "-----BEGIN PUBLIC KEY-----\nMCowBQYDK2VwAyEAo16MhrvK95piurGFVz4Hx+52EXhrjNB1JG7Yv/1u0cA=\n-----END PUBLIC KEY-----\n",
+  "jwkX": "o16MhrvK95piurGFVz4Hx-52EXhrjNB1JG7Yv_1u0cA"
+}

@@ -26,12 +26,16 @@
  * signature check for what a browser renders inline, and sandboxing headers.
  */
 
-import { copyFileSync, createReadStream, mkdirSync, readdirSync, renameSync, rmSync, statSync, utimesSync, writeFileSync, type ReadStream } from 'node:fs';
-import { isAbsolute, join, relative, resolve } from 'node:path';
+import {
+  chmodSync, constants, copyFileSync, createReadStream, lstatSync, mkdirSync, readdirSync, renameSync, rmSync, statSync,
+  utimesSync, writeFileSync, type ReadStream,
+} from 'node:fs';
+import { dirname, isAbsolute, join, relative, resolve } from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { z } from 'zod';
 import { TIMON_HOME } from './paths.js';
 import { bus, type BusEvent } from './bus.js';
+import { ensureChatAttachmentsDir } from './chat-attachments.js';
 import type { PromptPart } from './prompt-presentation.js';
 
 /** Per file. The upload is JSON with base64 (as the chat composer sends it),
@@ -586,6 +590,63 @@ export function copyTodoAttachmentsToTask(todoId: number, taskId: string): numbe
     }
   }
   return copied;
+}
+
+/** Per mission: the staged copies of every idea it listed, as much as one idea may hold. */
+export const MAX_STAGED_ATTACHMENTS_BYTES = MAX_ATTACHMENTS_TOTAL_BYTES;
+
+/** Bytes of the regular files under the mission's staged ideas. */
+function stagedBytes(missionDir: string): number {
+  let ideas: string[];
+  try { ideas = readdirSync(missionDir).filter((name) => /^todo-[1-9][0-9]*$/.test(name)); } catch { return 0; }
+  return ideas.reduce(
+    (sum, idea) => sum + listEntries(join(missionDir, idea)).reduce((n, e) => n + e.size, 0),
+    0,
+  );
+}
+
+/** A folder made by us, never a link someone planted there: the fence follows links. */
+function ownFolder(dir: string): string {
+  mkdirSync(dir, { recursive: true, mode: 0o700 });
+  if (!lstatSync(dir).isDirectory()) throw new AttachmentError(500, 'attachment_write_failed', 'The file could not be stored.');
+  return dir;
+}
+
+/**
+ * Copies the idea's files into the mission's attachments folder
+ * (`uploads/chat/<mission>/todo-<id>/<attachment-id>/<name>`) and returns them
+ * with the paths of the copies. The fence of a mission is fixed when its CLI
+ * starts and that folder is the one it already opens, so this is how a mission
+ * reads files listed after its launch. A file staged before is left as it is;
+ * the copies go when the mission's attachments are purged. Nothing is copied
+ * once the mission's total would pass the cap.
+ */
+export function stageTodoAttachments(todoId: number, missionId: string): StoredTodoAttachment[] {
+  // A link in the source would copy whatever it points at into the mission's reach.
+  const files = listTodoAttachments(todoId)
+    .filter((f) => lstatSync(dirname(f.path)).isDirectory() && lstatSync(f.path).isFile());
+  if (files.length === 0) return [];
+  const missionDir = ensureChatAttachmentsDir(missionId);
+  const ideaDir = join(missionDir, `todo-${todoId}`);
+  const missing = files.filter((f) => !readEntry(ideaDir, f.id));
+  const incoming = missing.reduce((sum, f) => sum + f.size, 0);
+  if (incoming > 0 && stagedBytes(missionDir) + incoming > MAX_STAGED_ATTACHMENTS_BYTES) {
+    throw new AttachmentError(413, 'attachment_quota',
+      `A mission holds at most ${MAX_STAGED_ATTACHMENTS_BYTES / (1024 * 1024)} MB of idea files.`);
+  }
+  if (missing.length > 0) ownFolder(ideaDir);
+  for (const f of missing) {
+    // What a copy cut short left behind: the folder names are the attachment's, not fresh ones.
+    for (const leftover of [f.id, `.${f.id}.tmp`]) rmSync(join(ideaDir, leftover), { recursive: true, force: true });
+    writeStaged(ideaDir, f.id, f.name, (target) => {
+      copyFileSync(f.path, target, constants.COPYFILE_EXCL);
+      chmodSync(target, 0o600);
+    });
+  }
+  return files.flatMap((f) => {
+    const copy = readEntry(ideaDir, f.id);
+    return copy ? [{ ...asTodo(todoId, copy), created_at: f.created_at }] : [];
+  });
 }
 
 /** Drops a task's files when it is deleted. Every deletion path goes through

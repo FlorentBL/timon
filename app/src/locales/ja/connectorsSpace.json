@@ -1,0 +1,218 @@
+{
+  "connectorsSpace": {
+    "account": {
+      "title": "claude.ai アカウントから",
+      "found": "{count, plural, other {# 件のコネクタが見つかりました}}",
+      "allowed": "Claude のエージェントが利用できます。",
+      "blocked": "ブロック中：どのエージェントも利用できません。",
+      "showList": "一覧を表示",
+      "hideList": "一覧を隠す",
+      "remove": "Timon から削除",
+      "removedToast": "Timon から削除しました。戻すには Anthropic プロバイダーのページを開いてください。",
+      "allow": "許可",
+      "allowLabel": "claude.ai のコネクタを許可",
+      "notes": "ノート用コネクタ（{name}）もこの中に含まれます：タスクのエージェントと司書は利用できません。",
+      "locked": "環境変数または設定ファイルで指定されています。"
+    },
+    "state": {
+      "unchecked": "未確認",
+      "available": "未接続",
+      "signin": "サインインが必要",
+      "expired": "再サインインが必要",
+      "failed": "応答なし",
+      "held": "保管庫が必要",
+      "signinNote": "まだサインインしていないため、エージェントは使えません。",
+      "expiredNote": "サインインが期限切れか拒否されました。もう一度サインインするとアクセスが戻ります。",
+      "failedNote": "Timon の前回の接続に応答がありませんでした。",
+      "claudeSignIn": "Claude からサインインしてください。Timon が代わりに行うことはできません。",
+      "connected": "接続済み"
+    },
+    "origin": {
+      "catalog": "公式コネクタ",
+      "manual": "このマシンで追加",
+      "plugin": "プラグインが追加",
+      "google": "Google コネクタ",
+      "claude_ai": "claude.ai アカウントから",
+      "claude_cli": "このマシンの Claude 設定から",
+      "agent": "エージェント {agent} が追加"
+    },
+    "remove": {
+      "unknown": "使っているエージェントは、次の起動からこのツールを使えなくなります。",
+      "nobody": "使っているエージェントはいません。",
+      "losers": "次のエージェントは、次の起動からこのツールを使えなくなります: {agents}",
+      "disconnect": "Timon はこのサーバーと、キーがあればキーも削除します。",
+      "all": "すべてのエージェントが次回の起動からこのツールを使えなくなります。"
+    },
+    "agents": {
+      "loadFailed": "エージェントを読み込めませんでした。あとで選べます。",
+      "none": "割り当てられるエージェントがまだありません。",
+      "failed": "一部のエージェントを更新できませんでした: {error}",
+      "count": "{count, plural, other {エージェント # 件}}"
+    },
+    "connect": {
+      "title": "{name} を接続",
+      "oauth": "ログインは {publisher} で行います。Timon がパスワードを見ることはありません。",
+      "continue": "{publisher} へ進む",
+      "retry": "再試行"
+    },
+    "repair": {
+      "secrets": "シークレットを開く",
+      "google": "Google の設定",
+      "signin": "サインイン",
+      "reconnect": "再接続",
+      "plugin": "プラグインを開く",
+      "key": "キーを差し替える",
+      "edit": "設定を確認",
+      "named": "{action}: {name}"
+    },
+    "edit": "編集",
+    "editNamed": "{name} を編集",
+    "deleteNamed": "{name} を削除",
+    "card": {
+      "connectNamed": "{name} を接続",
+      "reconnectNamed": "{name} を再接続"
+    },
+    "home": {
+      "title": "エージェントがあなたのツールで働きます",
+      "manage": "管理",
+      "nothing": "まだ何も接続されていません。下からサービスを選ぶか、独自の MCP サーバーを追加してください。",
+      "nothingReadOnly": "まだ何も接続されていません。管理者にサービスの接続を依頼してください。"
+    },
+    "bento": {
+      "label": "コネクタでできること",
+      "see": "{name} を見る",
+      "askTitle": "頼めば、調べに行きます",
+      "askText": "サービスを接続すると、頼んだときにエージェントがその中身を読み、操作します。"
+    },
+    "connected": {
+      "empty": "まだ何も接続されていません"
+    },
+    "outcome": {
+      "done": "{name} を接続しました。",
+      "failed": "{name} にサインインできませんでした: {error}"
+    },
+    "page": {
+      "overview": "概要",
+      "agents": "エージェント",
+      "tools": "ツール",
+      "usedBy": "使っているエージェント",
+      "usedByNobody": "まだいません",
+      "lastSeen": "最後に接続した日時",
+      "endpoint": "MCP エンドポイント",
+      "google": "このサーバーは Google コネクタで管理します。",
+      "env": "環境変数: {names}。値は表示されません。",
+      "headers": "ヘッダー: {names}。値は表示されません。",
+      "shadows": "このサーバーは公式コネクタ {name} と同じ ID を使っています。公式コネクタを接続するには削除してください。",
+      "agentsClaude": "Claude で動くエージェントには Claude が有効にします。エージェントごとにチャットのサイドバーでオフにできます。",
+      "agentsFirst": "先に接続してから、使えるエージェントを選んでください。",
+      "agentsUnknown": "このアカウントでは、使っているエージェントを確認できません。",
+      "agentsReadOnly": "エージェントを管理できる人だけが変更できます。",
+      "agentsNextStart": "変更はエージェントの次の起動から反映されます。"
+    },
+    "copy": "コピー",
+    "copyNamed": "コピー: {name}",
+    "copied": "コピーしました",
+    "copyFailed": "コピーできませんでした",
+    "access": {
+      "title": "誰が使えますか？",
+      "all": "Timon 全体",
+      "allHint": "すべてのエージェント。今後作るものも含みます。",
+      "some": "一部のエージェント",
+      "someHint": "どれにするかを選びます。",
+      "chosen": "{count, plural, other {# 件を選択}}",
+      "search": "エージェントやプロジェクトを検索",
+      "wholeProject": "プロジェクト全体",
+      "removeProject": "外す",
+      "wholeProjectNamed": "プロジェクト {name} 全体に使わせる",
+      "removeProjectNamed": "プロジェクト {name} から外す",
+      "noMatch": "その名前のエージェントはありません。",
+      "leaveOut": "除外するエージェントのチェックを外します。",
+      "noProject": "プロジェクトなし"
+    },
+    "add": {
+      "title": "MCP サーバーを追加",
+      "intro": "サービスのドキュメントに書かれた内容を貼り付けてください。あとは Timon が読み取ります。",
+      "pasteLabel": "アドレス、コマンド、または設定",
+      "pasteHere": "アドレス、コマンド、設定ブロックのいずれか",
+      "unread": "このテキストは認識できません。https のアドレス、npx などのコマンド、または JSON ブロックを貼り付けてください。",
+      "byHand": "手動で入力",
+      "tryWith": "例を試す",
+      "example": {
+        "address": "アドレス",
+        "command": "コマンド",
+        "config": "設定"
+      },
+      "several": "{count, plural, other {このブロックには # 件のサーバーがあります。1 つ選んでください。}}",
+      "nameLabel": "サーバー名",
+      "namePlaceholder": "サーバーの名前を入力",
+      "localCommand": "このコンピューターで実行するプログラム · {command}",
+      "local": "このコンピューターのプログラム",
+      "onlineHost": "オンラインサービス · {host}",
+      "online": "オンラインサービス",
+      "kind": "サーバーの種類",
+      "inVault": "保管庫に保存されます",
+      "kept": "保存済み：入力すると置き換わります",
+      "pasteValue": "値を貼り付け",
+      "folderOrFile": "フォルダーまたはファイル",
+      "tabs": {
+        "label": "サーバーの設定",
+        "essential": "基本",
+        "connection": "接続",
+        "details": "詳細",
+        "missing": "未入力の値があります"
+      },
+      "description": "説明",
+      "descriptionHint": "このサーバーでできること",
+      "address": "アドレス",
+      "command": "コマンド",
+      "headers": "ヘッダー",
+      "variables": "変数",
+      "optional": "任意",
+      "pairName": "名前",
+      "pairValue": "値",
+      "removePair": "{name} を削除",
+      "addHeader": "ヘッダーを追加",
+      "addVariable": "変数を追加",
+      "id": "識別子",
+      "idHint": "名前から自動生成",
+      "badId": "識別子に使えるのは英小文字、数字、ドット、ハイフン、アンダースコアだけです。",
+      "takenId": "この識別子は別のサーバーが使っています。別の識別子にしてください。",
+      "submit": "確認して追加",
+      "checking": "確認中…",
+      "checkingNote": "npx の初回実行はプログラムのダウンロードで最大 2 分かかることがあります。",
+      "failedTitle": "{name} は確認に失敗しました",
+      "stricter": "この確認はミッションより厳しい制限でプログラムを実行するため、ここで失敗してもエージェントでは動くことがあります。",
+      "anyway": "このまま追加",
+      "fix": "修正する",
+      "untried": "確認に通らないまま追加しました。"
+    },
+    "check": {
+      "unreachable": "接続できませんでした。アドレスかコマンドを確認してください。",
+      "command_not_found": "コマンドのプログラムがこのコンピューターにありません。",
+      "key_refused": "サービスがキーを拒否しました。",
+      "timeout": "応答に時間がかかりすぎました。",
+      "not_mcp": "応答はありましたが、MCP サーバーの応答ではありません。",
+      "address_refused": "このアカウントでは、このコンピューターやローカルネットワークのアドレスを確認できません。",
+      "launch_refused": "このプログラムは確認を許可されていないため、起動しませんでした。"
+    },
+    "done": {
+      "title": "{name} の準備ができました",
+      "everyone": "すべてのエージェントが使えます。",
+      "one": "{name} が使えます。",
+      "many": "{count, plural, other {# 件のエージェントが使えます。}}",
+      "tools": "{count, plural, other {# 件のツールが見つかりました}}",
+      "close": "完了"
+    },
+    "wait": {
+      "title": "{publisher} で完了してください",
+      "text": "ログインページを開きました。終わったらここに戻ってください。この画面は自動で更新されます。",
+      "pending": "承認を待っています",
+      "reopen": "ページをもう一度開く"
+    },
+    "editor": {
+      "title": "{name} を編集",
+      "oauthHint": "サーバーがログインを求める場合はここで承認してください。{brand} がトークンをこのコンピューターに保存して送るため、Authorization ヘッダーの貼り付けは不要です。",
+      "idFixed": "変更できません"
+    }
+  }
+}

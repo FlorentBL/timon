@@ -26,6 +26,7 @@
   "timon": {
     "id": "hermes-gateway",
     "apiVersion": 7,
+    "categories": ["agents"],
     "kind": ["behavior"],
     "label": "Hermes Gateway",
     "description": "Your Hermes agents, running on your own Hermes gateway, answer in Timon like any other agent.",

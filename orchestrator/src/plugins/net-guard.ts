@@ -161,7 +161,7 @@ export function assertUrlShape(url: URL): void {
   if (!url.hostname) throw new DestinationRefusedError('missing host');
 }
 
-const defaultLookup: AddressLookup = async (hostname) => {
+export const defaultLookup: AddressLookup = async (hostname) => {
   const answers = await dnsLookup(hostname, { all: true, verbatim: true });
   return answers.map((answer) => ({ address: answer.address, family: answer.family === 6 ? 6 : 4 }));
 };

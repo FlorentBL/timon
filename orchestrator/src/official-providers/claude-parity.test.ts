@@ -31,9 +31,12 @@ test('Claude launch preserves arguments, stdin and the system prompt of the old 
     // The write guard's hook (TODO #1239) and the permission rules came after the golden capture:
     // checked here, then left out, so the rest of the line is still held to the old dialect.
     const settingsAt = args.indexOf('--settings');
-    // Bypass carries no write guard and no deny rule (decision of 06/12/2026): no settings at all.
-    if (c.name === 'bypass') assert.equal(settingsAt, -1, 'bypass blocks no command');
-    else {
+    // Bypass carries no write guard and no deny rule (decision of 06/12/2026): its settings only cut
+    // the account connectors, blocked by default.
+    if (c.name === 'bypass') {
+      assert.deepEqual(JSON.parse(args[settingsAt + 1]!), { disableClaudeAiConnectors: true }, 'bypass blocks no command');
+      args.splice(settingsAt, 2);
+    } else {
       assert.notEqual(settingsAt, -1, 'the product\'s deny list travels in the settings');
       const settings = JSON.parse(args[settingsAt + 1]!) as {
         hooks?: { PreToolUse: { matcher: string; hooks: { command: string }[] }[] };

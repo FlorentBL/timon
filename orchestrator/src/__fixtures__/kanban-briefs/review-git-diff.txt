@@ -1,0 +1,60 @@
+## Fields
+{
+  "title": "review iter:1 — Add the widget",
+  "agent_name": "briefs.reviewer",
+  "type": "review",
+  "status": "PENDING",
+  "priority": 4,
+  "deps": [
+    "<codeDiff>"
+  ],
+  "pipeline": null,
+  "project": "briefs",
+  "base_branch": "main",
+  "integration_mode": null,
+  "base_ref": null,
+  "landing": null,
+  "series_id": "<series>",
+  "group_id": "<group>",
+  "plan_group": null,
+  "iteration": 1,
+  "verification_root_id": "<codeDiff>",
+  "worktree_path": null,
+  "branch_name": null,
+  "extra_skills": null,
+  "silent_return": 0,
+  "parent_task_id": "<codeDiff>",
+  "backend_override": null,
+  "model_override": null,
+  "permission_mode_override": null
+}
+
+## Description
+Automatic review of code task [<codeDiff>] (iteration 1/3).
+
+Branch: `feat` (base `main`)
+Worktree: `<worktree>`
+
+## Diff (stat)
+```
+a.txt | 2 +-
+ 1 file changed, 1 insertion(+), 1 deletion(-)
+```
+
+## Original mission (root <codeDiff>)
+Add a widget to the dashboard.
+
+## Expected format for your `timon task done --comment`
+**FIRST LINE MANDATORY, in plain text** (it alone carries the verdict — it survives any truncation):
+```
+verdict: pass
+```
+or `verdict: changes_requested`. The JSON details below are optional (the verdict does NOT depend on them):
+```json
+{
+  "findings": ["finding 1", "finding 2"],
+  "suggested_fixes": "actionable instructions for the coder if changes_requested, otherwise empty"
+}
+```
+If the comment is long, pass it via `--comment-file PATH` or `--comment-stdin` rather than as an inline shell argument (avoids quoting truncation).
+If `changes_requested`, the coder will be respawned automatically with your `suggested_fixes` injected into its prompt — be precise and actionable.

@@ -874,6 +874,40 @@ test('push to a second remote publishes there and leaves the upstream alone', as
   assert.equal(git(twoOrigin, 'rev-parse', 'refs/heads/main'), git(twoWork, 'rev-parse', 'HEAD'));
 });
 
+test('an HTTPS remote git has no credentials for: push and fetch fail at once and say what to check', async (t) => {
+  const locked = express().use((_req, res) => { res.status(401).set('www-authenticate', 'Basic realm="t"').end(); }).listen(0, '127.0.0.1');
+  await once(locked, 'listening');
+  // No helper nor password program of the machine running the test.
+  const empty = join(two, 'empty.gitconfig');
+  writeFileSync(empty, '');
+  const saved = { ...process.env };
+  Object.assign(process.env, { GIT_CONFIG_GLOBAL: empty, GIT_CONFIG_NOSYSTEM: '1', NO_PROXY: '127.0.0.1', no_proxy: '127.0.0.1' });
+  for (const key of ['GIT_ASKPASS', 'SSH_ASKPASS', 'GIT_TERMINAL_PROMPT']) delete process.env[key];
+  const work = join(two, 'locked');
+  execFileSync('git', ['clone', '-q', twoOrigin, work]);
+  t.after(() => {
+    locked.close();
+    for (const key of ['GIT_CONFIG_GLOBAL', 'GIT_CONFIG_NOSYSTEM', 'NO_PROXY', 'no_proxy', 'GIT_ASKPASS', 'SSH_ASKPASS', 'GIT_TERMINAL_PROMPT']) {
+      if (saved[key] === undefined) delete process.env[key];
+      else process.env[key] = saved[key];
+    }
+  });
+  const url = `http://127.0.0.1:${(locked.address() as AddressInfo).port}/r.git`;
+  git(work, 'remote', 'set-url', 'origin', url);
+  git(work, 'remote', 'add', 'other', url);
+  writeMeta('lockedproj', { cwd: work });
+  for (const [path, body, verb] of [
+    ['push', {}, 'push'],
+    ['push', { branch: 'main', remote: 'other' }, 'push'],
+    ['fetch', {}, 'fetch'],
+  ] as const) {
+    const r = await post(`/api/git-remote/lockedproj/${path}`, body);
+    assert.equal(r.ok, false);
+    const { error } = await r.json() as { error: string };
+    assert.match(error, new RegExp(`^git ${verb} failed: [^]*could not read Username[^]*terminal prompts disabled[^]*credential helper works`));
+  }
+});
+
 test('push refuses a remote the repository does not declare, or a malformed one', async () => {
   const before = git(twoMirror, 'for-each-ref', '--format=%(refname) %(objectname)');
   const unknown = await post('/api/git-remote/twoproj/push', { branch: 'main', remote: 'elsewhere' });

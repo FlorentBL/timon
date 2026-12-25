@@ -1,6 +1,7 @@
 /**
  * `/api/ui/plugin-install/*` → the daemon's `/api/plugins/-/install/*`
- * (TODO #332). An allow-list, not a generic pass-through: only the JSON
+ * (TODO #332), and `catalog` → `/api/marketplace/install` (a plugin of the
+ * catalog, staged by the daemon). An allow-list, not a generic pass-through: only the JSON
  * steps of the gallery's install flow go through (and the error context packet, #236). The archive upload has its
  * own route (`upload/route.ts`), which forwards bytes.
  *
@@ -15,6 +16,8 @@ export const dynamic = 'force-dynamic';
 
 type Params = { params: Promise<{ path: string[] }> };
 const DAEMON_PREFIX = '/api/plugins/-/install';
+/** `catalog` → the plugin catalog's staging route (`@timon/marketplace`), same session rule. */
+const CATALOG_STAGE = '/api/marketplace/install';
 const TOKEN_RE = /^[a-f0-9]{48}$/;
 const notFound = (): Response => Response.json({ error: 'not found' }, { status: 404 });
 
@@ -27,14 +30,15 @@ export async function GET(_request: Request, props: Params): Promise<Response> {
 export async function POST(request: Request, props: Params): Promise<Response> {
   const params = await props.params;
   const step = params.path.join('/');
-  if (step !== 'stage' && step !== 'confirm' && step !== 'error-context') return notFound();
+  if (step !== 'stage' && step !== 'confirm' && step !== 'error-context' && step !== 'catalog') return notFound();
   let body: unknown;
   try {
     body = await request.json();
   } catch {
     return Response.json({ error: 'invalid-body' }, { status: 400 });
   }
-  return proxyJson('POST', `${DAEMON_PREFIX}/${step}`, body);
+  // The catalog stages through its own module (off: 404), then confirms here like any preview.
+  return proxyJson('POST', step === 'catalog' ? CATALOG_STAGE : `${DAEMON_PREFIX}/${step}`, body);
 }
 
 export async function DELETE(_request: Request, props: Params): Promise<Response> {

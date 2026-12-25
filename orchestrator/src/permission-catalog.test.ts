@@ -99,6 +99,7 @@ test('a switchable module is tagged with its plugin id; a core one is not', () =
   const byPerm = new Map(catalog.actions.map((a) => [a.permission, a]));
   assert.equal(byPerm.get('kanban:read')?.pluginId, '@timon/kanban');
   assert.equal(byPerm.get('kanban:write')?.pluginId, '@timon/kanban');
+  assert.equal(byPerm.get('kanban-pipelines:manage')?.pluginId, '@timon/kanban');
   assert.equal(byPerm.get('missions:read')?.pluginId, undefined);
   assert.equal(byPerm.get('settings')?.pluginId, undefined);
 });

@@ -24,7 +24,7 @@ function Step({ block, selected, reads, onPick }: { block: InjectionBlock; selec
       <button type="button" aria-current={selected} onClick={onPick}
         className={cn(
           'mb-2 flex w-full flex-col gap-1 rounded-lg border px-2.5 py-2 text-left hover:border-primary/50',
-          selected ? 'border-primary/60 bg-primary/5' : 'border-border bg-card/40',
+          selected ? 'border-primary/60 bg-primary/5' : 'border-border bg-panel-card/40',
         )}>
         <span className="break-words text-xs font-medium">{block.label}</span>
         <span className="flex flex-wrap items-center gap-1.5">

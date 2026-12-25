@@ -105,7 +105,7 @@ import {
   type PluginTaskLink, type PluginTaskLinkInput, type PluginTaskPatch, type ScopedTasks, type TaskCallerScope,
 } from './tasks-facade.js';
 import {
-  isPluginTodoEventKind, PLUGIN_TODO_EVENT_KINDS, subscribePluginTodoEvent, type PluginTodoEventHandler,
+  isPluginTodoEventKind, PLUGIN_TODO_EVENT_KINDS, subscribePluginTodoEvent, todoEventAudience, type PluginTodoEventHandler,
   type PluginTodoEventKind,
 } from './todo-events.js';
 import {
@@ -156,7 +156,7 @@ import {
   agentsFor, type AgentCallerScope, type PluginAgent, type PluginAgentAvatar, type PluginAgentDeleteOptions, type PluginAgentInput, type PluginAgentPatch, type PluginTeam, type PluginTeamInput, type ScopedAgents,
 } from './agents-facade.js';
 import {
-  assertMayLaunchOn, assertMaySpawn, assertReadOnlySpawn, assertRemoteSpawn, assertSpawnOverrides, missionControlFor, parseSpawnImages,
+  assertMayLaunchOn, assertMaySpawn, assertReadOnlySpawn, assertRemoteSpawn, assertSpawnOverrides, missionControlFor, parseNewConversation, parseSpawnImages,
   PluginMissionError, type MissionControlCallerScope, type PluginMissionForkInput,
   type PluginMissionSearchFilter, type PluginStopScope, type PluginTraceOptions, type ScopedMissionControl,
 } from './missions-facade.js';
@@ -250,6 +250,19 @@ import {
 import type { PluginEventKind } from './sdk-contract/events.js';
 import { PLUGIN_EVENT_KINDS } from './event-kinds.js';
 import type { PluginPermission as ContractPluginPermission, PluginPermissions } from './sdk-contract/permissions.js';
+import {
+  approvalsFor, kanbanPipelinesFor, PluginKanbanPipelineError,
+  type ApprovalCallerScope, type KanbanPipelineCallerScope, type ScopedApprovals, type ScopedKanbanPipelines,
+} from './kanban-pipelines-facade.js';
+import {
+  isPluginApprovalEventKind, isPluginKanbanPipelineEventKind, PLUGIN_APPROVAL_EVENT_KINDS, PLUGIN_KANBAN_PIPELINE_EVENT_KINDS,
+  subscribePluginKanbanEvent, type PluginKanbanEventHandler, type PluginKanbanEventKind,
+} from './kanban-pipeline-event-hub.js';
+import type {
+  PluginApproval, PluginKanbanPipeline, PluginKanbanPipelineInput, PluginKanbanPipelinePatch,
+  PluginProofDefinition, PluginStepJob, PluginStepKindDefinition, PluginStepRunContext,
+} from './sdk-contract/kanban-pipelines.js';
+import { registerPluginProof, registerPluginStepKind, StepRegistryError } from '../kanban-step-registry.js';
 import type { Equals } from '../type-equality.js';
 import type { PluginAsyncEffectHandle, PluginEffect } from './sdk-contract/effects.js';
 import type { PluginExecResult, PluginSettingValue, PluginSqlDatabase, PluginStorage } from './sdk-contract/core.js';
@@ -533,6 +546,14 @@ export type PluginHost = {
   routines?: { open(scope: RoutineCallerScope): ScopedRoutines };
   /** Pipelines a plugin may define and run (`pipelines-facade.ts`). Optional on test hosts. */
   pipelines?: { open(scope: PipelineCallerScope): ScopedPipelines };
+  /** The Kanban pipelines a plugin owns (`kanban-pipelines-facade.ts`). Optional on test hosts. */
+  kanbanPipelines?: { open(scope: KanbanPipelineCallerScope): ScopedKanbanPipelines };
+  /** The pending approvals of the caller's chains (`kanban-pipelines-facade.ts`). Optional on test hosts. */
+  approvals?: { open(scope: ApprovalCallerScope): ScopedApprovals };
+  /** Kanban pipeline and approval events for a plugin (`kanban-pipeline-event-hub.ts`). Optional on test hosts. */
+  kanbanEvents?: {
+    subscribe(pluginId: string, kind: PluginKanbanEventKind, handler: PluginKanbanEventHandler, readsProjects: boolean): () => void;
+  };
   /** Automation lifecycle events filtered and projected for a plugin (`automation-event-hub.ts`). Optional on test hosts. */
   automationEvents?: {
     subscribe(pluginId: string, kind: PluginAutomationEventKind, handler: PluginAutomationEventHandler): () => void;
@@ -915,6 +936,42 @@ export function createPluginContext(
       pluginId: id, viewer, job, unattended: job || pluginCallUnattended(),
       superadmin: !job && viewer?.isSuperadmin === true, declared: [...granted],
     });
+  };
+
+  // Kanban pipelines (API 37): `read` is opened by `write` too; writing in a
+  // request also needs the account's `kanban-pipelines:manage`, as the routes.
+  const kanbanPipelines = (write: boolean): ScopedKanbanPipelines => {
+    composition();
+    const wanted: PluginPermission = write ? 'kanban-pipelines:write' : 'kanban-pipelines:read';
+    if (!can('kanban-pipelines:write') && (write || !can('kanban-pipelines:read'))) throw new PluginPermissionError(id, wanted);
+    const owner = currentPluginOwnerUserId(id);
+    // An anonymous request reads nothing, as with the other automation facades.
+    if (!owner) throw new PluginCallerError(id, wanted);
+    const job = owner === `plugin:${id}`;
+    const viewer = currentPluginViewer(id);
+    if (write && !job && !pluginCallerAllows(viewer, 'kanban-pipelines:manage')) throw new PluginCallerError(id, 'kanban-pipelines:manage');
+    if (!host.kanbanPipelines) throw new Error('Kanban pipeline host unavailable');
+    return host.kanbanPipelines.open({ pluginId: id, viewer: job ? null : viewer, job });
+  };
+  const approvals = (): ScopedApprovals => {
+    assert('approvals:read');
+    const owner = currentPluginOwnerUserId(id);
+    if (!owner) throw new PluginCallerError(id, 'approvals:read');
+    const job = owner === `plugin:${id}`;
+    if (!host.approvals) throw new Error('Approvals host unavailable');
+    return host.approvals.open({ pluginId: id, viewer: job ? null : currentPluginViewer(id), job, readsProjects: can('kanban:read:project') });
+  };
+  /** Registers a step kind or proof for the plugin's lifetime; its errors keep their message, never a value. */
+  const extend = <T>(register: () => { dispose: () => void } & T): (() => void) => {
+    assert('kanban-pipelines:extend');
+    let entry: { dispose: () => void } & T;
+    try { entry = register(); } catch (err) {
+      if (err instanceof StepRegistryError) throw new PluginKanbanPipelineError(err.code === 'conflict' ? 'conflict' : 'invalid', err.message);
+      throw err;
+    }
+    // Through `effect`: an unloaded plugin's kinds go with it, and a chain that
+    // still names them waits (`plugin_missing`).
+    return ctx.effect(() => entry.dispose);
   };
 
   // Workflows: reading is `workflows:read`; starting or cancelling is
@@ -1557,6 +1614,7 @@ export function createPluginContext(
         assertMaySpawn(id, currentPluginViewer(id));
         const { images: rawImages, ...mission } = input;
         const images = parseSpawnImages(rawImages);
+        const newConversation = parseNewConversation(mission.newConversation);
         // Declaring `missions:spawn` says the plugin MAY spawn; the policy
         // says how often, and whether the operator ever agreed (audit #5). A
         // spawn burns the machine's AI subscription, so it is the one façade
@@ -1584,10 +1642,12 @@ export function createPluginContext(
           return await host.missions.spawn({
             ...rest,
             readOnly,
+            newConversation,
             ...(images ? { images } : {}),
             ...(remote ? { remote } : {}),
             channel: `plugin:${id}`,
-            ownerUserId: currentPluginOwnerUserId(id),
+            // Called by a mission of a plugin's job, it starts one that ends with that plugin too.
+            ownerUserId: currentPluginViewer(id)?.pluginOwner ?? currentPluginOwnerUserId(id),
             parentMissionId: currentPluginCallerMission(),
           });
         } catch (err) {
@@ -1716,6 +1776,43 @@ export function createPluginContext(
           },
         },
       },
+      pipelines: {
+        async list(): Promise<PluginKanbanPipeline[]> { return kanbanPipelines(false).list(); },
+        async get(pipelineId: string): Promise<PluginKanbanPipeline | undefined> { return kanbanPipelines(false).get(pipelineId); },
+        async create(input: PluginKanbanPipelineInput): Promise<PluginKanbanPipeline> { return kanbanPipelines(true).create(input); },
+        async update(pipelineId: string, patch: PluginKanbanPipelinePatch): Promise<PluginKanbanPipeline> {
+          return kanbanPipelines(true).update(pipelineId, patch);
+        },
+        async duplicate(pipelineId: string, input?: { id?: string; name?: string }): Promise<PluginKanbanPipeline> {
+          return kanbanPipelines(true).duplicate(pipelineId, input);
+        },
+        async delete(pipelineId: string): Promise<boolean> { return kanbanPipelines(true).delete(pipelineId); },
+        registerStepKind(kind: PluginStepKindDefinition): () => void {
+          return extend(() => {
+            const { run, ...declaration } = (kind ?? {}) as PluginStepKindDefinition;
+            // The step runs for the job's owner, as an event of that job would be
+            // delivered: inside their identity when they may use this plugin,
+            // else as the plugin's own job, which reaches nothing of theirs.
+            const asOwner = typeof run === 'function'
+              ? (stepCtx: PluginStepRunContext, job: PluginStepJob, ownerUserId: string | null) => {
+                const identity = ownerUserId ? todoEventAudience(id, ownerUserId) : undefined;
+                const call = () => run(stepCtx, job);
+                return identity ? runPluginRequest(identity, call) : call();
+              }
+              : undefined;
+            return registerPluginStepKind(id, spec.version, declaration, asOwner);
+          });
+        },
+        registerProof(proof: PluginProofDefinition): () => void {
+          return extend(() => {
+            const { check, ...declaration } = (proof ?? {}) as PluginProofDefinition;
+            return registerPluginProof(id, spec.version, declaration, typeof check === 'function' ? check : undefined);
+          });
+        },
+      },
+    },
+    approvals: {
+      async list(): Promise<PluginApproval[]> { return approvals().list(); },
     },
     triggers: {
       // The API 6 door first: a plugin that only declares `triggers:disable` is unchanged.
@@ -1920,7 +2017,7 @@ export function createPluginContext(
       },
     },
     events: {
-      on(kind: PluginEventKind | PluginTaskEventKind | PluginTodoEventKind | PluginUiDocumentEventKind | PluginQuestionEventKind | PluginMissionEventKind | PluginMemoryEventKind | PluginProjectEventKind | PluginAgentEventKind | PluginAutomationEventKind | PluginBrowserRecordingEventKind | PluginBrowserAnnotationEventKind | PluginGoogleEventKind | PluginAccountLinkEventKind, handler: (ev: never) => void | Promise<void>): () => void {
+      on(kind: PluginEventKind | PluginTaskEventKind | PluginTodoEventKind | PluginUiDocumentEventKind | PluginQuestionEventKind | PluginMissionEventKind | PluginMemoryEventKind | PluginProjectEventKind | PluginAgentEventKind | PluginAutomationEventKind | PluginBrowserRecordingEventKind | PluginBrowserAnnotationEventKind | PluginGoogleEventKind | PluginKanbanEventKind | PluginAccountLinkEventKind, handler: (ev: never) => void | Promise<void>): () => void {
         assert('events:subscribe');
         if (isPluginAccountLinkEventKind(kind)) {
           // The event names one of this plugin's links: receiving it is holding links.
@@ -1932,6 +2029,15 @@ export function createPluginContext(
           assert('google:use');
           // Delivered deferred and serially, a throw logged: the hub guards the handler itself.
           return ctx.effect(() => subscribePluginGoogleEvent<PluginGoogleEventKind>(id, kind, handler as (ev: PluginGoogleEventMap[PluginGoogleEventKind]) => void | Promise<void>));
+        }
+        if (isPluginKanbanPipelineEventKind(kind) || isPluginApprovalEventKind(kind)) {
+          // The event carries the pipeline or names the chain: receiving it is reading it.
+          if (isPluginApprovalEventKind(kind)) assert('approvals:read');
+          else if (!can('kanban-pipelines:write')) assert('kanban-pipelines:read');
+          const kanbanEvents = host.kanbanEvents;
+          if (!kanbanEvents) throw new Error('Kanban pipeline events host unavailable');
+          const readsProjects = can('kanban:read:project');
+          return ctx.effect(() => kanbanEvents.subscribe(id, kind, handler as PluginKanbanEventHandler, readsProjects));
         }
         if (isPluginBrowserAnnotationEventKind(kind)) {
           // The event carries the annotation's metadata: receiving it is reading annotations.
@@ -2016,7 +2122,7 @@ export function createPluginContext(
         if (!(PLUGIN_EVENT_KINDS as readonly string[]).includes(kind)) {
           throw new Error(
             `plugin \`${id}\`: event \`${kind}\` is not exposed to plugins `
-            + `(allowed: ${[...PLUGIN_EVENT_KINDS, ...PLUGIN_TASK_EVENT_KINDS, ...PLUGIN_TODO_EVENT_KINDS, ...PLUGIN_UI_DOCUMENT_EVENT_KINDS, ...PLUGIN_QUESTION_EVENT_KINDS, ...PLUGIN_MISSION_EVENT_KINDS, ...PLUGIN_MEMORY_EVENT_KINDS, ...PLUGIN_PROJECT_EVENT_KINDS, ...PLUGIN_AGENT_EVENT_KINDS, ...PLUGIN_AUTOMATION_EVENT_KINDS, ...PLUGIN_BROWSER_RECORDING_EVENT_KINDS, ...PLUGIN_BROWSER_ANNOTATION_EVENT_KINDS, ...PLUGIN_GOOGLE_EVENT_KINDS, ...PLUGIN_ACCOUNT_LINK_EVENT_KINDS].join(', ')})`,
+            + `(allowed: ${[...PLUGIN_EVENT_KINDS, ...PLUGIN_TASK_EVENT_KINDS, ...PLUGIN_TODO_EVENT_KINDS, ...PLUGIN_UI_DOCUMENT_EVENT_KINDS, ...PLUGIN_QUESTION_EVENT_KINDS, ...PLUGIN_MISSION_EVENT_KINDS, ...PLUGIN_MEMORY_EVENT_KINDS, ...PLUGIN_PROJECT_EVENT_KINDS, ...PLUGIN_AGENT_EVENT_KINDS, ...PLUGIN_AUTOMATION_EVENT_KINDS, ...PLUGIN_BROWSER_RECORDING_EVENT_KINDS, ...PLUGIN_BROWSER_ANNOTATION_EVENT_KINDS, ...PLUGIN_KANBAN_PIPELINE_EVENT_KINDS, ...PLUGIN_APPROVAL_EVENT_KINDS, ...PLUGIN_GOOGLE_EVENT_KINDS, ...PLUGIN_ACCOUNT_LINK_EVENT_KINDS].join(', ')})`,
           );
         }
         // Use `effect` rather than returning a bare `off`: a plugin that forgets
@@ -2363,9 +2469,11 @@ export function daemonHost(ctx: Context): PluginHost {
         const missionId = await spawnAgent(input.agent, input.mission, { channel: input.channel, meta }, {
           ownerUserId: input.ownerUserId,
           remoteOrigin,
-          // A fresh conversation: off a request, every job of the plugin shares the owner `plugin:<id>`.
+          // A fresh conversation: off a request, every job of the plugin shares the owner `plugin:<id>`,
+          // so by default a spawn resumes the latest one the agent had for it.
+          ...(input.readOnly || input.newConversation ? { explicitResume: null } : {}),
           // Either form of `readOnly`: a scoped one is no less read-only.
-          ...(input.readOnly ? { permissionModeOverride: 'plan', explicitResume: null } : {}),
+          ...(input.readOnly ? { permissionModeOverride: 'plan' } : {}),
           modelOverride: input.model ?? null,
           backendOverride: input.backend ?? null,
           extraSkills: input.extraSkills,
@@ -2398,6 +2506,9 @@ export function daemonHost(ctx: Context): PluginHost {
     triggers: { open: triggersFor },
     routines: { open: routinesFor },
     pipelines: { open: pipelinesFor },
+    kanbanPipelines: { open: kanbanPipelinesFor },
+    approvals: { open: approvalsFor },
+    kanbanEvents: { subscribe: subscribePluginKanbanEvent },
     workflowRuns: { open: workflowsFor },
     automationEvents: { subscribe: subscribePluginAutomationEvent },
     agents: { open: agentsFor },

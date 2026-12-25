@@ -112,6 +112,18 @@ test('the layout of the menu is read from the row: main list, foot, separators; 
   assert.deepEqual([never.json.order, never.json.footer], [null, null]);
 });
 
+test('a menu written while Capabilities and Plugins were two entries is read as one', async () => {
+  const read = async (row: object) => {
+    dbApi.uiLayoutSet(owner.id, sharedNavKey(owner.id), JSON.stringify(row));
+    const { json } = await call('GET', '/api/nav', asAgent);
+    return [json.hidden, json.order, json.footer];
+  };
+  assert.deepEqual(await read({ hidden: ['/plugins'], order: ['/capabilities', '/', '/plugins'], footer: [] }), [[], ['/plugins', '/'], []]);
+  assert.deepEqual(await read({ hidden: ['/capabilities', '/plugins', '/dreams'] }), [['/dreams', '/plugins'], null, null]);
+  // Written by the merged menu: taken as it is.
+  assert.deepEqual(await read({ areaMerged: 1, hidden: ['/plugins'] }), [['/plugins'], null, null]);
+});
+
 test('a proposal may lay out the menu: order, separators and foot, without touching the hidden pages', async () => {
   const r = await call('POST', '/api/nav/proposals', asAgent, { order: ['/', '/agents', '---', '/kanban'], footer: ['/plugins', '---', '/acme'] });
   assert.equal(r.status, 202, JSON.stringify(r.json));

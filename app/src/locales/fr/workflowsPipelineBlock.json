@@ -1,0 +1,49 @@
+{
+  "workflows": {
+    "node": {
+      "kanban_pipeline": {
+        "label": "Pipeline",
+        "desc": "Lance un pipeline Kanban et attend son résultat."
+      }
+    },
+    "pipelineBlock": {
+      "pipeline": "Pipeline Kanban",
+      "pickProject": "Choisissez d’abord le projet : la liste montre alors les pipelines qui peuvent y tourner.",
+      "optionUnavailable": "{name} — {reason}",
+      "missing": "{id} (introuvable)",
+      "missingHint": "Ce pipeline n’existe plus, ou vous ne pouvez pas l’utiliser : choisissez-en un autre.",
+      "noPipeline": "Aucun pipeline",
+      "open": "Ouvrir ce pipeline",
+      "new": "Nouveau pipeline…",
+      "titleHint": "Le titre de la tâche racine sur le tableau. Lit l’exécution comme l’entrée d’un agent.",
+      "base": "Branche de départ",
+      "baseHint": "Facultatif : la branche d’où part la chaîne, comme avec timon task create --base.",
+      "explain": "Le bloc lance le pipeline sur le tableau et attend sa fin. Ses étapes, leurs agents et leurs réglages viennent du pipeline et du projet.",
+      "backToWorkflow": "Retour au workflow"
+    },
+    "pipelineRun": {
+      "state": {
+        "running": "Le pipeline tourne sur le tableau.",
+        "done": "Le pipeline est allé au bout.",
+        "failed": "Le pipeline s’est arrêté.",
+        "cancelled": "Exécution annulée."
+      },
+      "reason": {
+        "pipeline_unknown": "Le pipeline n’existe pas, ou le propriétaire du workflow ne peut pas l’utiliser.",
+        "project_unknown": "Le projet n’existe pas.",
+        "pipeline_unavailable": "Le pipeline ne peut pas tourner dans ce projet.",
+        "not_permitted": "Le propriétaire du workflow ne peut pas lancer ce pipeline.",
+        "no_agent": "Aucun agent du projet ne peut faire la première étape.",
+        "task_refused": "Le tableau a refusé la tâche racine.",
+        "root_deleted": "La tâche racine a été supprimée.",
+        "root_blocked": "La tâche racine est bloquée.",
+        "step_blocked": "Une tâche de la chaîne est bloquée.",
+        "chain_stopped": "La chaîne s’est arrêtée avant sa dernière étape."
+      },
+      "cancelledHint": "Annuler l’exécution n’a pas arrêté le pipeline : il continue sur le tableau, arrêtez-le là-bas.",
+      "cancelKeepsChain": "Les pipelines lancés par cette exécution continuent sur le tableau.",
+      "merged": "Fusionné en {sha}",
+      "openTask": "Ouvrir la tâche racine sur le tableau"
+    }
+  }
+}

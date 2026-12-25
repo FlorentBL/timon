@@ -1,0 +1,27 @@
+{
+  "pluginsList": {
+    "all": "Tous les plugins",
+    "results": "{count, plural, one {# résultat} other {# résultats}} pour «\u00a0{query}\u00a0»",
+    "within": "Dans {category}.",
+    "everywhere": "Chercher partout",
+    "matches": "Correspond à « {words} »",
+    "publisher": "Plugins de {publisher}",
+    "published": "{count, plural, one {# plugin publié} other {# plugins publiés}}",
+    "notInstalled": "Non installés",
+    "anyTrust": "Tous les éditeurs",
+    "sort": {
+      "relevance": "Pertinence",
+      "installs": "Les plus installés",
+      "name": "Nom A à Z"
+    },
+    "ask": {
+      "nobody": "Personne ne l'a encore fait",
+      "none": "Aucun plugin trouvé",
+      "text": "Décrivez ce plugin à un agent : il l'écrit, vous le testez ici, et vous pourrez le publier.",
+      "action": "Le demander à un agent",
+      "draft": "J'ai cherché un plugin Timon pour « {wanted} » et je n'en ai pas trouvé. J'aimerais que tu l'écrives : commence par me demander ce qu'il doit faire, avant de construire quoi que ce soit.",
+      "draftAny": "J'aimerais un plugin Timon qui n'existe pas encore. Commence par me demander ce qu'il doit faire, avant de construire quoi que ce soit.",
+      "noAgent": "Aucun agent principal à qui le demander : choisissez-en un dans le Chat."
+    }
+  }
+}

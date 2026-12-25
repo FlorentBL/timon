@@ -1,0 +1,218 @@
+{
+  "connectorsSpace": {
+    "account": {
+      "title": "Uit uw claude.ai-account",
+      "found": "{count, plural, one {# connector gevonden} other {# connectoren gevonden}}",
+      "allowed": "Uw Claude-agenten kunnen ze gebruiken.",
+      "blocked": "Geblokkeerd: geen enkele agent kan ze gebruiken.",
+      "showList": "Lijst tonen",
+      "hideList": "Lijst verbergen",
+      "remove": "Uit Timon verwijderen",
+      "removedToast": "Uit Timon verwijderd. Terugzetten kan op de pagina van de provider Anthropic.",
+      "allow": "Toestaan",
+      "allowLabel": "De claude.ai-connectoren toestaan",
+      "notes": "Uw notitieconnector ({name}) hoort erbij: taakagenten en de bibliothecaris hebben hem niet.",
+      "locked": "Vastgelegd door de omgeving of het configuratiebestand."
+    },
+    "state": {
+      "unchecked": "Nog niet gecontroleerd",
+      "available": "Niet verbonden",
+      "signin": "Aanmelden nodig",
+      "expired": "Opnieuw aanmelden",
+      "failed": "Reageert niet",
+      "held": "Kluis nodig",
+      "signinNote": "Je bent nog niet aangemeld, dus agents kunnen hem niet gebruiken.",
+      "expiredNote": "De aanmelding is verlopen of geweigerd. Meld je opnieuw aan om de toegang te herstellen.",
+      "failedNote": "Hij reageerde niet op de laatste poging van Timon.",
+      "claudeSignIn": "Meld je aan vanuit Claude: Timon kan dat niet voor je doen.",
+      "connected": "Verbonden"
+    },
+    "origin": {
+      "catalog": "Officiële connector",
+      "manual": "Op deze computer toegevoegd",
+      "plugin": "Meegebracht door een plugin",
+      "google": "Google-connector",
+      "claude_ai": "Uit je claude.ai-account",
+      "claude_cli": "Uit je lokale Claude-configuratie",
+      "agent": "Toegevoegd door de agent {agent}"
+    },
+    "remove": {
+      "unknown": "Agents die hem gebruiken, verliezen zijn tools bij hun volgende start.",
+      "nobody": "Geen enkele agent gebruikt hem.",
+      "losers": "Deze agents verliezen zijn tools bij hun volgende start: {agents}.",
+      "disconnect": "Timon verwijdert de server, met de sleutel als die er is.",
+      "all": "Al je agents raken de tools kwijt bij hun volgende start."
+    },
+    "agents": {
+      "loadFailed": "Timon kon je agents niet laden. Je kunt ze later kiezen.",
+      "none": "Je hebt nog geen agent om hem aan te geven.",
+      "failed": "Sommige agents konden niet worden bijgewerkt: {error}",
+      "count": "{count, plural, one {# agent} other {# agents}}"
+    },
+    "connect": {
+      "title": "{name} verbinden",
+      "oauth": "Je meldt je aan bij {publisher}: Timon ziet je wachtwoord nooit.",
+      "continue": "Verder naar {publisher}",
+      "retry": "Opnieuw proberen"
+    },
+    "repair": {
+      "secrets": "Geheimen openen",
+      "google": "Google-instellingen",
+      "signin": "Aanmelden",
+      "reconnect": "Opnieuw verbinden",
+      "plugin": "Plugin openen",
+      "key": "Sleutel vervangen",
+      "edit": "Instellingen controleren",
+      "named": "{action}: {name}"
+    },
+    "edit": "Bewerken",
+    "editNamed": "{name} bewerken",
+    "deleteNamed": "{name} verwijderen",
+    "card": {
+      "connectNamed": "{name} verbinden",
+      "reconnectNamed": "{name} opnieuw verbinden"
+    },
+    "home": {
+      "title": "Je agents werken in je eigen tools",
+      "manage": "Beheren",
+      "nothing": "Er is nog niets verbonden. Kies hieronder een dienst of voeg je eigen MCP-server toe.",
+      "nothingReadOnly": "Er is nog niets verbonden. Vraag een beheerder om een dienst te verbinden."
+    },
+    "bento": {
+      "label": "Waar connectors voor dienen",
+      "see": "{name} bekijken",
+      "askTitle": "Vraag het, en hij zoekt het op",
+      "askText": "Zodra je een dienst verbindt, lezen je agents erin en doen ze er iets mee wanneer je dat vraagt."
+    },
+    "connected": {
+      "empty": "Er is nog niets verbonden"
+    },
+    "outcome": {
+      "done": "{name} is verbonden.",
+      "failed": "Aanmelden bij {name} is mislukt: {error}"
+    },
+    "page": {
+      "overview": "Overzicht",
+      "agents": "Agents",
+      "tools": "Tools",
+      "usedBy": "Gebruikt door",
+      "usedByNobody": "Nog geen agent",
+      "lastSeen": "Laatst bereikt",
+      "endpoint": "MCP-eindpunt",
+      "google": "Deze server beheer je via de Google-connector.",
+      "env": "Omgevingsvariabelen: {names}. Hun waarden blijven verborgen.",
+      "headers": "Headers: {names}. Hun waarden blijven verborgen.",
+      "shadows": "Deze server gebruikt de ID van de officiële connector {name}. Verwijder hem om die te verbinden.",
+      "agentsClaude": "Claude zet hem aan voor agents die op Claude draaien. Je kunt hem per agent uitzetten in de zijbalk van de chat.",
+      "agentsFirst": "Verbind hem eerst en kies dan wie hem mag gebruiken.",
+      "agentsUnknown": "Je account kan niet zien welke agents hem gebruiken.",
+      "agentsReadOnly": "Alleen wie agents beheert, kan dit wijzigen.",
+      "agentsNextStart": "Wijzigingen gelden vanaf de volgende start van een agent."
+    },
+    "copy": "Kopiëren",
+    "copyNamed": "Kopiëren: {name}",
+    "copied": "Gekopieerd",
+    "copyFailed": "Kopiëren is mislukt",
+    "access": {
+      "title": "Wie mag hem gebruiken?",
+      "all": "Heel Timon",
+      "allHint": "Al je agents, ook die je later maakt.",
+      "some": "Bepaalde agents",
+      "someHint": "Jij kiest welke.",
+      "chosen": "{count, plural, one {# gekozen} other {# gekozen}}",
+      "search": "Zoek een agent of project",
+      "wholeProject": "Hele project",
+      "removeProject": "Verwijderen",
+      "wholeProjectNamed": "Aan het hele project {name} geven",
+      "removeProjectNamed": "Van het project {name} afnemen",
+      "noMatch": "Geen agent met die naam.",
+      "leaveOut": "Vink een agent uit om hem uit te sluiten.",
+      "noProject": "Geen project"
+    },
+    "add": {
+      "title": "MCP-server toevoegen",
+      "intro": "Plak wat de documentatie van de dienst geeft. Timon herkent de rest.",
+      "pasteLabel": "Adres, opdracht of configuratie",
+      "pasteHere": "Een adres, opdracht of configuratieblok",
+      "unread": "Timon herkent deze tekst niet. Het verwacht een https-adres, een opdracht zoals npx of een JSON-blok.",
+      "byHand": "Zelf invullen",
+      "tryWith": "Probeer met",
+      "example": {
+        "address": "Een adres",
+        "command": "Een opdracht",
+        "config": "Een configuratie"
+      },
+      "several": "{count, plural, one {# server in dit blok} other {Dit blok beschrijft # servers. Kies er een.}}",
+      "nameLabel": "Naam van de server",
+      "namePlaceholder": "Geef de server een naam",
+      "localCommand": "Programma op deze computer · {command}",
+      "local": "Programma op deze computer",
+      "onlineHost": "Onlinedienst · {host}",
+      "online": "Onlinedienst",
+      "kind": "Soort server",
+      "inVault": "Bewaard in de kluis",
+      "kept": "Opgeslagen: typ om te vervangen",
+      "pasteValue": "Plak de waarde",
+      "folderOrFile": "Map of bestand",
+      "tabs": {
+        "label": "Serverinstellingen",
+        "essential": "Essentieel",
+        "connection": "Verbinding",
+        "details": "Details",
+        "missing": "Er ontbreekt een waarde"
+      },
+      "description": "Beschrijving",
+      "descriptionHint": "Wat deze server mogelijk maakt",
+      "address": "Adres",
+      "command": "Opdracht",
+      "headers": "Headers",
+      "variables": "Variabelen",
+      "optional": "Optioneel",
+      "pairName": "Naam",
+      "pairValue": "Waarde",
+      "removePair": "{name} verwijderen",
+      "addHeader": "Header toevoegen",
+      "addVariable": "Variabele toevoegen",
+      "id": "ID",
+      "idHint": "Afgeleid van de naam",
+      "badId": "Gebruik in de ID alleen kleine letters, cijfers, punten, streepjes en underscores.",
+      "takenId": "Een server gebruikt deze ID al. Kies een andere.",
+      "submit": "Controleren en toevoegen",
+      "checking": "Bezig met controleren…",
+      "checkingNote": "Een eerste start met npx kan het programma downloaden en tot twee minuten duren.",
+      "failedTitle": "{name} kwam niet door de controle",
+      "stricter": "De controle draait het programma strenger afgeschermd dan een missie: het kan hier mislukken en toch werken voor je agents.",
+      "anyway": "Toch toevoegen",
+      "fix": "Aanpassen",
+      "untried": "Toegevoegd zonder geslaagde controle."
+    },
+    "check": {
+      "unreachable": "Timon kon hem niet bereiken. Controleer het adres of de opdracht.",
+      "command_not_found": "Het programma van de opdracht staat niet op deze computer.",
+      "key_refused": "De dienst heeft de sleutel geweigerd.",
+      "timeout": "Het antwoord duurde te lang.",
+      "not_mcp": "Er kwam antwoord, maar niet zoals van een MCP-server.",
+      "address_refused": "Je account mag geen adressen op deze computer of het lokale netwerk controleren.",
+      "launch_refused": "Timon heeft het programma niet gestart: controleren is niet toegestaan."
+    },
+    "done": {
+      "title": "{name} is klaar",
+      "everyone": "Al je agents kunnen hem gebruiken.",
+      "one": "{name} kan hem gebruiken.",
+      "many": "{count, plural, one {# agent kan hem gebruiken.} other {# agents kunnen hem gebruiken.}}",
+      "tools": "{count, plural, one {# tool gevonden} other {# tools gevonden}}",
+      "close": "Klaar"
+    },
+    "wait": {
+      "title": "Rond af bij {publisher}",
+      "text": "Er is een aanmeldpagina geopend. Kom daarna hier terug: dit venster werkt zichzelf bij.",
+      "pending": "Wachten op je akkoord",
+      "reopen": "Pagina opnieuw openen"
+    },
+    "editor": {
+      "title": "{name} bewerken",
+      "oauthHint": "Vraagt de server om aanmelden, autoriseer dat dan hier: {brand} bewaart de tokens op deze computer en verstuurt ze zelf. Geen Authorization-header nodig.",
+      "idFixed": "Niet te wijzigen"
+    }
+  }
+}

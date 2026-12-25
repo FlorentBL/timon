@@ -6,6 +6,7 @@ import ts from 'typescript';
 import type { MenuItemConstructorOptions } from 'electron';
 import { appMenuTemplate, newWindowShortcut } from './app-menu.js';
 import { contextMenuTemplate } from './context-menu.js';
+import { liftConnectionLimit } from './connection-limit.js';
 import { canReadAppInfo } from './app-info.js';
 import { isMachineId, pageUrl, withMachineHeader, LOCAL_MACHINE_ID } from './window-machine.js';
 import { routeOfUrl } from './window-layout.js';
@@ -1029,6 +1030,22 @@ test('frame: only the page on screen moves its window, and only with one of thre
   assert.throws(() => act(event(10), { action: 'close' }), /page on screen/);
   act(event(11), { action: 'minimize' });
   assert.deepEqual(acted.at(-1), { window: 1, action: 'minimize' });
+});
+
+test('connections: the cap is lifted for the interface\'s own host, before any session exists', () => {
+  // A top-level statement of the shell's branch, not of a function that would run after `ready`.
+  const start = source.indexOf('liftConnectionLimit(app.commandLine, originOf(loadDesktopConfig(desktopHome,');
+  assert.ok(start > 0, 'main.ts lifts the cap on the configured interface origin');
+  assert.ok(source.slice(start, source.indexOf('\n', start)).includes('.app.listen));'), 'the interface\'s address, not the daemon\'s');
+  assert.ok(start < source.indexOf('app.requestSingleInstanceLock(ownLaunch)'), 'set before the shell starts');
+  assert.equal(source[source.lastIndexOf('\n', start) + 1], 'l', 'at the top level');
+
+  const appended: [string, string | undefined][] = [];
+  const commandLine = { appendSwitch: (name: string, value?: string) => { appended.push([name, value]); } };
+  assert.equal(liftConnectionLimit(commandLine, 'http://127.0.0.1:3110'), '127.0.0.1');
+  assert.equal(liftConnectionLimit(commandLine, 'http://Timon.Home.Lan:8080'), 'timon.home.lan');
+  assert.equal(liftConnectionLimit(commandLine, 'http://::1:3110'), null);
+  assert.deepEqual(appended, [['ignore-connections-limit', '127.0.0.1'], ['ignore-connections-limit', 'timon.home.lan']]);
 });
 
 test('frame: the window is frameless from its creation, and its maximize button follows the window', () => {

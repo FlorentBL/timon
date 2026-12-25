@@ -17,6 +17,7 @@ import { randomUUID } from 'node:crypto';
 import { loadGlobalInstructions } from './global-instructions.js';
 import { configuredVaultMcpServer, configuredVaultRoot } from './vault-root.js';
 import { externalConnectorsToCut } from './mcp-least-privilege.js';
+import { accountConnectorsBlocked } from './account-connectors.js';
 import { join, sep } from 'node:path';
 import { loadavg, cpus, homedir } from 'node:os';
 import { agentTrashEnabled, restoreAgentDir, setTrashedAgentRefs, trashAgentDir, type AgentTrashRefs, type AgentTrashRestore } from './agent-trash.js';
@@ -62,7 +63,7 @@ import {
   restoreAgentSkillAttachments, setAgentSkills,
   type AgentSkillsDraft, type AgentSkillsWrite, type ResolvedSkill, type SkillMode, type SkillVia,
 } from './skill-attachments.js';
-import { getMcp, googleHiddenToolRules, refreshToolsCacheFromInit, listMcp } from './mcp.js';
+import { getMcp, googleHiddenToolRules, refreshToolsCacheFromInit, listMcp, blockedNotesConnector, globalMcpServerIds, onGlobalMcpChange } from './mcp.js';
 import { ensureChatAttachmentsDir } from './chat-attachments.js';
 import { taskAttachmentDirs, todoAttachmentDirs } from './attachments.js';
 import { installedProgramOf, pluginPackageDirs, removeAgentPackageCache, worktreeGitDirs } from './mission-fence-target.js';
@@ -1176,31 +1177,51 @@ When the user asks for a big or multi-part job (several independent files or con
 ~30 min of sequential work), or talks about tasks ("create Kanban tasks", "dispatch it", "do it in
 parallel", "put such model on the review"), call \`kanban_plan\` of the \`timon_ask\` MCP **first**,
 before any \`kanban_add\` or \`timon task create\`: \`{ "chantier": "<title>", "volets": [ { "title",
-"description", "group"? } … ] }\`, one part per independent unit of work. It is NOT a \`question\`. Never list
-backends or models yourself: the user picks the mode, models and fallbacks on one screen. When the
-volets differ in difficulty, give each a short \`group\` name ("simple", "complex"…, 6 groups max): the
-user can then pick models per group, the general settings staying the default — still no model names from you.
+"description", "group"? } … ], "blocs"?: { "<bloc>": { "reason", "destination"?, "ready"?, "missing"? } } }\`,
+one part per independent unit of work. It is NOT a \`question\`. Never list backends or models yourself:
+the user picks models and fallbacks per bloc on the card — still no model names from you.
 
-It returns \`{plan, commands, note?}\`: run \`commands\` as they are, filling the \`<...>\` templates;
-read \`note\`, it can contradict the ticked boxes. Models and fallbacks are set before the first
-task and apply to the series only, including the tasks the dispatcher creates itself.
-In a project that lands through pull requests it also returns \`integration\`: every task starts from
-its \`branch\` (\`--base\`), the last command creates the \`--landing pr\` task that opens the pull
-request, and you never merge the job into the target branch yourself: a person merges the pull request.
-A sequential job there starts with \`timon pr branch <branch>\`: code and commit only in the
+Propose **blocs**: parts that leave together, with one destination and the same models. A part's
+\`group\` names its bloc (12 max); a part without one is a bloc of its own. Per bloc, give a one-line
+\`reason\` (why these parts go together) and a \`destination\`: a pipeline id (\`full\`, \`code-self\`, one of
+\`kanban_pipeline_list\`; never \`code-group\`), \`here\` (you code it in this mission) or \`new-mission\`;
+none = the account's default plan. A bloc that is not ready (a decision, a spec, an answer is missing)
+gets \`"ready": false\` and \`missing\`, one line saying what. Send what is ready now: the user changes a
+destination, holds back or sends any bloc, and Launch sends the ready ones only.
+
+It returns \`{plan, commands, here?, waiting?, finish_later?, note?}\`: run \`commands\` as they are, in
+order, filling the \`<...>\` templates; read \`note\`, it can contradict the ticked boxes. Then code the
+\`here\` blocs in this mission. \`waiting\` lists the held blocs with what was missing and the user's
+\`note\`: once the rest is launched, keep talking about them, and call \`kanban_plan\` again with those
+blocs when they are ready; that call joins the same series as its next round. \`finish_later\` is the
+job's finishing task (merge or pull request), held while a bloc waits: the round that leaves none
+waiting creates it, on every round's tasks. Models and fallbacks are set before the first task and
+apply to the series only, including the tasks the dispatcher creates itself.
+A result with \`launched: false\` launched nothing: the user only answered you (\`note\`, and per bloc in
+\`blocs\` the destination they picked with its \`note\`); revise the blocs from it and call \`kanban_plan\` again.
+Each pipeline lands its own work (its landing, else the project's setting). A job branch comes back as
+\`integration\`; several pipelines on job branches give \`integrations\`, one branch per pipeline
+(\`pipeline\`, \`mode\`, \`branch\`, \`base_ref\`, \`note\`). Every task starts from its pipeline's \`branch\`
+(\`--base\`), each branch has its own finishing task in \`commands\` (\`--landing pr\` or \`--landing local\`,
+none when the work is kept), and you never merge a job into the target branch yourself.
+A sequential job on a branch starts with \`timon pr branch <branch>\`: code and commit only in the
 \`worktree\` it returns (never in the shared checkout), move the branch by reference after each
-commit, and end with that same \`--landing pr\` task; \`integration.note\` gives the exact gestures.
+commit, and end with the task its \`note\` names.
 
-| \`plan.mode\` | what you do |
-|---------------|-------------|
-| \`sequential-here\` | You code **in this mission**. No task, no \`timon spawn\`. |
-| \`sequential-new-mission\` | 1→1 handover: \`timon spawn\` ONE mission on the same project with a self-contained brief, wait for its return, synthesise here. One pilot at a time. |
-| \`kanban-full\` | N \`code --pipeline full\` tasks in worktrees; the rest chains by itself. |
-| \`kanban-code-self\` | N \`code --pipeline code-self\` tasks; each coder merges and closes with \`timon task done --merged-sha <SHA>\`. |
-| \`kanban-code-group\` | N \`code --pipeline code-group\` tasks (same \`--group-id\`) + 1 final \`merge\` task in \`deps\` on all. |
+| Destination of a bloc | what you do |
+|-----------------------|-------------|
+| a pipeline (\`full\`, yours) | Its \`code --pipeline <id>\` tasks in worktrees, from \`commands\`; the rest chains by itself. |
+| \`code-self\` | Its \`code --pipeline code-self\` tasks; each coder merges and closes with \`timon task done --merged-sha <SHA>\`. |
+| \`here\` (in \`here\`) | You code it **in this mission**. No task, no \`timon spawn\`. |
+| \`new-mission\` | The \`timon spawn\` of \`commands\`: ONE mission per bloc with a self-contained brief; wait for its return, synthesise here. |
+| held (in \`waiting\`) | Nothing leaves. Talk it over with the user, then plan it again. |
 
-\`sequential-here\` means *this very mission*, NOT one \`timon spawn\` sub-mission per part: those bypass
-the Kanban and worktrees, and their returns wake you without your context. To split, use Kanban tasks.
+A result without \`here\` nor \`waiting\` (an older card, or your form without \`blocs\` answered by the
+saved default) runs by \`plan.mode\`: \`sequential-here\`,
+\`sequential-new-mission\` (one spawn for the whole job), \`kanban-full\`, \`kanban-code-self\`, or
+\`kanban-code-group\` (N tasks with one \`--group-id\` + 1 final \`merge\` task in \`deps\` on all).
+\`here\` means *this very mission*, NOT one \`timon spawn\` sub-mission per part: those bypass the Kanban
+and worktrees, and their returns wake you without your context. To split, use Kanban blocs.
 Without \`kanban_plan\`, fall back on ONE \`question\` on the mode. A small job (one file, < 30 min) needs
 no form. With nobody to answer (night, cron), use \`kanban-full\`. If your mission was delegated by
 another agent or runs a Kanban task, your brief is the scope: code here, no form, no split.
@@ -1560,7 +1581,7 @@ function backendContextBlock(backend: Backend, model: string | null, mode: strin
     none:
       "- **No permission guard**: nothing arbitrates your tool uses, caution is on you.",
   };
-  const connectors = backend.hostedConnectors
+  const connectors = backend.hostedConnectors && !accountConnectorsBlocked()
     ? "- **Account connectors** (Gmail, Drive…) available besides the Timon MCPs."
     : "- **No account connectors.**"
       + (vault ? ` The vault is a local folder: \`grep\` / \`Read\` on \`${vault}\`.` : '');
@@ -3050,6 +3071,8 @@ async function spawnTurn(args: {
     const externalsToExclude = externalConnectorsToCut(listMcp(), {
       wanted, kept: configuredVaultMcpServer(), readOnly: readOnlyTools || Boolean(readOnlyMission),
     });
+    const notes = blockedNotesConnector();
+    if (notes) console.warn(`[spawn] the notes connector "${notes}" is an account connector of claude.ai, which are blocked: this launch runs without it (Marketplace → MCP connectors to allow them)`);
     if (externalsToExclude.length) {
       cfg.excluded_mcp_servers = [...new Set([...(cfg.excluded_mcp_servers ?? []), ...externalsToExclude])];
       const what = missionTaskId ? `task ${missionTaskId.slice(0, 8)}` : `${readOnlyMission ? 'read-only mission' : 'conversion'} ${missionId.slice(0, 8)}`;
@@ -3909,6 +3932,27 @@ export function relaunchBeforeNextMessage(missionId: string): boolean {
   live.relaunchPending = true;
   return true;
 }
+
+/**
+ * A live process keeps the account connectors it loaded at its launch: each one
+ * that brings them is relaunched before its next message, so a change of the
+ * global switch reaches the conversations already open.
+ */
+export function relaunchForAccountConnectors(): void {
+  for (const live of running.values()) {
+    if (live.backend.hostedConnectors) relaunchBeforeNextMessage(live.missionId);
+  }
+}
+
+/**
+ * A server given to every agent, or taken back from them: a live process keeps
+ * the MCP set of its launch, so each one is relaunched before its next message.
+ */
+export function relaunchForGlobalMcpServers(): void {
+  for (const live of running.values()) relaunchBeforeNextMessage(live.missionId);
+}
+
+onGlobalMcpChange(relaunchForGlobalMcpServers);
 
 /**
  * Relaunches an idle persistent CLI on its own session so that the message it
@@ -6246,6 +6290,8 @@ export type AgentSummary = {
   disallowed_tools: string[];
   skills: string[];
   mcp_servers: string[];
+  /** Servers it receives because they are given to all of Timon, its exclusions applied; absent when none. */
+  mcp_servers_global?: string[];
   excluded_mcp_servers: string[];
   /** The whole claude.ai connector family is sealed for this agent. */
   no_account_connectors: boolean;
@@ -6303,6 +6349,12 @@ export type AgentSummary = {
 
 export type AgentDetails = AgentSummary & { system_prompt: string };
 
+/** Absent rather than empty: an install that gives nothing to everyone answers as before. */
+function globalServersOf(cfg: AgentConfig, everyAgent: string[]): Pick<AgentSummary, 'mcp_servers_global'> {
+  const received = everyAgent.filter((id) => !(cfg.excluded_mcp_servers ?? []).includes(id));
+  return received.length ? { mcp_servers_global: received } : {};
+}
+
 
 /** The fields of `getAgent` the activity strip shows, resolved the same way
  *  (same config lookup, same project inference), without reading the system
@@ -6342,6 +6394,7 @@ export function getAgent(name: string): AgentDetails | null {
     disallowed_tools: cfg.disallowed_tools ?? [],
     skills: ownAgentSkills(name),
     mcp_servers: cfg.mcp_servers ?? [],
+    ...globalServersOf(cfg, globalMcpServerIds()),
     excluded_mcp_servers: cfg.excluded_mcp_servers ?? [],
     no_account_connectors: cfg.no_account_connectors === true,
     has_system_prompt: existsSync(agentSystemPrompt(name)),
@@ -7414,6 +7467,7 @@ export function agentBackendCounts(): Map<string, number> {
 export function listAgents(): AgentSummary[] {
   const entries = listedAgentFolders();
   const skills = ownAgentSkillsByName(entries);
+  const everyAgentServers = globalMcpServerIds();
   const out: AgentSummary[] = [];
   // One catalogue read per backend, not per agent: the lookup rebuilds every entry.
   const supportedModes = new Map<string, readonly string[] | undefined>();
@@ -7437,6 +7491,7 @@ export function listAgents(): AgentSummary[] {
       disallowed_tools: cfg.disallowed_tools ?? [],
       skills: skills.get(name) ?? [],
       mcp_servers: cfg.mcp_servers ?? [],
+      ...globalServersOf(cfg, everyAgentServers),
       excluded_mcp_servers: cfg.excluded_mcp_servers ?? [],
       no_account_connectors: cfg.no_account_connectors === true,
       has_system_prompt: existsSync(agentSystemPrompt(name)),

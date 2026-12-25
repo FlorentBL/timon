@@ -113,7 +113,10 @@ export async function resolveLayoutProposal(id: string, decision: ProposalDecisi
       ? { ok: false, error: 'stale', problems: Array.isArray(j.problems) ? j.problems : [] }
       : { ok: false, error: 'already_decided' };
   }
-  if (r.status === 401 || r.status === 403) return { ok: false, error: 'forbidden' };
+  if (r.status === 401 || r.status === 403) {
+    // A kind the daemon checks rights for says which one is missing.
+    return { ok: false, error: 'forbidden', ...(Array.isArray(j.problems) ? { problems: j.problems } : {}) };
+  }
   if (r.status === 404) return { ok: false, error: 'not_found' };
   return { ok: false, error: 'failed' };
 }

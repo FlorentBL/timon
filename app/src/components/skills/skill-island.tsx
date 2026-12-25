@@ -20,8 +20,10 @@ import { Button } from '@/components/ui/button';
 import { TextDocumentIsland, type TextDocumentSource } from '@/components/chat/file-island';
 import type { FileBody } from '@/components/chat/chat-types';
 import { useIslandContent } from '@/components/islands/island-content';
+import { deleteSkill } from '@/components/skills/delete-skill';
 import { ImportSkillDialog, SkillMissionBadge } from '@/components/skills/skill-import';
 import { SkillRecipients } from '@/components/skills/skill-recipients';
+import { useIsOperator } from '@/components/skills/use-skill-access';
 import { BRAND } from '@/lib/brand';
 import { copyToClipboard } from '@/lib/clipboard';
 import { t } from '@/lib/i18n';
@@ -29,15 +31,10 @@ import type { IslandParams } from '@/lib/island-tree';
 import { prepareSkillWrite } from '@/lib/skill-save';
 import { notifySkillsChanged, skillIslandOrigin, type SkillIslandOrigin } from '@/lib/skill-island-content';
 import { isImportableSource } from '@/lib/skill-import';
-import { SKILL_SOURCE_CLASS, skillSourceLabel, type SkillDetail } from '@/lib/skill-sources';
+import { canEditSkill, SKILL_SOURCE_CLASS, skillSourceLabel, type SkillDetail } from '@/lib/skill-sources';
 import { cn } from '@/lib/utils';
-import { confirmAction } from '@/components/confirm-dialog/confirm-dialog-context';
 
 export { SKILL_ISLAND_KEY, SKILL_ISLAND_TYPE, parseSkillIslandParams, skillIslandContent } from '@/lib/skill-island-content';
-
-function skillUrl(id: string, path?: string): string {
-  return `/api/ui/skills/${encodeURIComponent(id)}${path ? `?path=${encodeURIComponent(path)}` : ''}`;
-}
 
 /** The read of one entry: the winner of `id`, or the entry of `origin` (a masked skill). */
 export function skillReadUrl(id: string, origin?: SkillIslandOrigin): string {
@@ -107,6 +104,7 @@ export function SkillIsland(): ReactElement {
   const [detail, setDetail] = useState<SkillDetail | null>(null);
   // An import under the same id makes that id resolve to the Timon copy: read it again.
   const [epoch, setEpoch] = useState(0);
+  const operator = useIsOperator();
 
   useEffect(() => { setTitle(id); }, [id, setTitle]);
 
@@ -124,7 +122,7 @@ export function SkillIsland(): ReactElement {
       name={id}
       source={skillSource(id, setDetail, origin)}
       // Until the daemon says it may be written, it is not: an agent's proposal may ask for `edit`.
-      readOnly={!detail?.editable}
+      readOnly={!detail || !canEditSkill(detail, operator)}
       mode={params.mode === 'edit' ? 'edit' : 'view'}
       onMode={(next) => setParams({ ...params, mode: next === 'edit' ? 'edit' : 'preview' })}
       header={detail ? (
@@ -144,6 +142,7 @@ function SkillHeader({ detail, onImported }: { detail: SkillDetail; onImported: 
   const [importing, setImporting] = useState(false);
   const importable = isImportableSource(detail.source) ? detail.source : null;
   const importLabel = t('skillMission.import', { brand: BRAND.displayName });
+  const editable = canEditSkill(detail, useIsOperator());
 
   async function copyPath() {
     if (await copyToClipboard(detail.path)) toast.success(t('skillIsland.pathCopied'));
@@ -151,19 +150,10 @@ function SkillHeader({ detail, onImported }: { detail: SkillDetail; onImported: 
   }
 
   async function remove() {
-    if (deleting || !(await confirmAction({ title: t('skillIsland.deleteConfirm', { id: detail.id, path: detail.path }), confirmLabel: t('confirmDialog.delete'), destructive: true }))) return;
+    if (deleting) return;
     setDeleting(true);
     try {
-      const r = await fetch(skillUrl(detail.id, detail.path), { method: 'DELETE' });
-      if (!r.ok) {
-        toast.error(t(r.status === 403 ? 'skillForm.forbidden' : 'skillIsland.deleteFailed'));
-        return;
-      }
-      toast.success(t('skillIsland.deleted', { id: detail.id }));
-      notifySkillsChanged();
-      close();
-    } catch {
-      toast.error(t('skillForm.network'));
+      if (await deleteSkill(detail)) close();
     } finally {
       setDeleting(false);
     }
@@ -175,7 +165,7 @@ function SkillHeader({ detail, onImported }: { detail: SkillDetail; onImported: 
       <Badge variant="secondary" className="font-normal">
         {t(detail.format === 'claude-cmd' ? 'skillIsland.command' : 'skillIsland.skill')}
       </Badge>
-      {!detail.editable && (
+      {!editable && (
         <Badge variant="outline" className="gap-1 font-normal">
           <Lock className="size-3" />
           {t('skillIsland.readOnly')}
@@ -221,7 +211,7 @@ function SkillHeader({ detail, onImported }: { detail: SkillDetail; onImported: 
           />
         </>
       )}
-      {detail.editable && (
+      {editable && (
         <Button
           variant="ghost"
           size="icon"

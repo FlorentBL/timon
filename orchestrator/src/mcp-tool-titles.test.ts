@@ -32,14 +32,18 @@ const TITLED = [
   // mcp-tools-kanban.mjs
   'kanban_get', 'kanban_attach_series', 'kanban_retry', 'series_fallback_clear', 'series_role_clear', 'worktree_info', 'worktree_create',
   'worktree_dispose', 'pr_open', 'pr_land', 'pr_reconcile', 'pr_branch', 'pipeline_list', 'pipeline_get', 'pipeline_create', 'pipeline_run',
-  'pipeline_run_status', 'pipeline_delete', 'routine_list', 'routine_create', 'routine_update',
+  'pipeline_run_status', 'pipeline_delete', 'kanban_pipeline_list', 'kanban_pipeline_get',
+  'kanban_step_list', 'kanban_step_get',
+  'kanban_pipeline_propose', 'kanban_step_propose', 'kanban_proposal_get',
+  'routine_list', 'routine_create', 'routine_update',
   'routine_delete',
   // mcp-tools-projects.mjs
   'project_list', 'project_roles', 'project_set_role', 'project_integration_get', 'project_integration_set', 'memory_rule_rm', 'memory_search', 'memory_overview',
   'memory_show', 'notify', 'agent_reply',
   // mcp-tools-system.mjs
   'browser_recording_get',
-  'browser_annotations_get', 'browser_annotations_resolve', 'plugin_list', 'plugin_set_enabled', 'doctor',
+  'browser_annotations_get', 'browser_annotations_resolve', 'plugin_list', 'plugin_set_enabled',
+  'marketplace_search', 'marketplace_get', 'doctor',
   'health', 'backup_status', 'backup_enable',
   // mcp-tools-widgets.mjs
   'widgets_get', 'widgets_propose', 'widgets_preset_save',

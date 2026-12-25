@@ -1,0 +1,39 @@
+## Fields
+{
+  "title": "Build the parser [iter:2]",
+  "agent_name": "briefs.coder",
+  "type": "code",
+  "status": "PENDING",
+  "priority": 3,
+  "deps": [
+    "<iterReview>"
+  ],
+  "pipeline": "full",
+  "project": "briefs",
+  "base_branch": "main",
+  "integration_mode": null,
+  "base_ref": null,
+  "landing": null,
+  "series_id": "<series>",
+  "group_id": "<group>",
+  "plan_group": null,
+  "iteration": 2,
+  "verification_root_id": "<iterRoot>",
+  "worktree_path": "<worktree>",
+  "branch_name": "timon/task/iter-root",
+  "extra_skills": null,
+  "silent_return": 0,
+  "parent_task_id": "<iterReview>",
+  "backend_override": null,
+  "model_override": null,
+  "permission_mode_override": null
+}
+
+## Description
+Build the config parser.
+
+---
+## Reviewer feedback (iter 1 → 2)
+Add a test for empty input.
+
+You are working on the same branch `timon/task/iter-root` and the same worktree as the previous version. Amend or extend the existing commits to answer the points raised.

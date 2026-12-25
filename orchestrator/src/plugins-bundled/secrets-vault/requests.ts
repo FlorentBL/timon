@@ -215,7 +215,7 @@ export function raiseSecretRequest(missionId: string, rawBody: unknown, now = Da
     brokerSpec = JSON.stringify(spec);
   }
   const mission = dbApi.getMission(missionId);
-  const owner = mission?.owner_user_id ? dbApi.getUserById(mission.owner_user_id) : undefined;
+  const owner = mission && dbApi.missionAccount(mission.id);
   if (!mission || !owner || owner.status !== 'active') {
     return { status: 409, body: { error: 'no_owner', status: 'refused', message: 'this mission has no owner account to ask' } };
   }

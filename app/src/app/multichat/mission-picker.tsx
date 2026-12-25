@@ -97,7 +97,7 @@ export function MissionPicker({
                 key={m.id}
                 type="button"
                 onClick={() => onPick(m.id)}
-                className="group rounded-md border border-border/60 bg-card/70 px-2.5 py-1.5 text-left transition-colors hover:border-primary/50 hover:bg-card"
+                className="group rounded-md border border-border/60 bg-panel-card/70 px-2.5 py-1.5 text-left transition-colors hover:border-primary/50 hover:bg-card"
               >
                 <div className="flex items-center justify-between gap-2">
                   <span

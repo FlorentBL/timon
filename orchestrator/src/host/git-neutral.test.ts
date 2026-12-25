@@ -1,6 +1,9 @@
 import { strict as assert } from 'node:assert';
-import { spawnSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
+import { execFile, spawnSync } from 'node:child_process';
+import { once } from 'node:events';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
+import { createServer } from 'node:http';
+import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { delimiter, dirname, join } from 'node:path';
 import { test } from 'node:test';
@@ -26,7 +29,7 @@ test('parseGitConfigList reads scoped and plain listings, a bare key included', 
     { scope: 'global', key: 'user.name', value: 'A B' },
     { scope: 'local', key: 'core.bare', value: null },
   ]);
-  assert.deepEqual(parseGitConfigList('a.b\nx\ny\0', false), [{ scope: 'unknown', key: 'a.b', value: 'x\ny' }]);
+  assert.deepEqual(parseGitConfigList('a.b\nx\ny\0', false), [{ scope: 'unscoped', key: 'a.b', value: 'x\ny' }]);
 });
 
 test('gitScanArgs skips pure ref reads and keeps where git works', () => {
@@ -87,6 +90,51 @@ test('a key that -c cannot reach refuses the call', () => {
   const entries = [{ scope: 'local', key: 'credential.https://a=b.helper', value: '!evil' }];
   assert.equal(scannedGitConfig(entries).refused, 'credential.https://a=b.helper');
   assert.ok('refused' in neutralGitCall(['push'], entries, {}));
+});
+
+test('the helper of Apple\'s developer tools resets nothing: the user\'s own stays', () => {
+  const user: GitConfigEntry[] = [
+    { scope: 'global', key: 'credential.https://example.com.helper', value: '' },
+    { scope: 'global', key: 'credential.https://example.com.helper', value: '!gh auth git-credential' },
+  ];
+  const apple: GitConfigEntry = { scope: 'unknown', key: 'credential.helper', value: 'osxkeychain' };
+  assert.deepEqual(scannedGitConfig([apple, ...user]).config, []);
+  // A planted helper empties git's list: both are given again, in order.
+  assert.deepEqual(scannedGitConfig([apple, ...user, { scope: 'local', key: 'credential.helper', value: '!evil' }]).config, [
+    'credential.helper=',
+    'credential.helper=osxkeychain',
+    'credential.https://example.com.helper=',
+    'credential.https://example.com.helper=!gh auth git-credential',
+  ]);
+});
+
+test('a planted credential helper resets the one list git keeps, then every trusted helper follows', () => {
+  const trusted: GitConfigEntry[] = [
+    { scope: 'system', key: 'credential.helper', value: 'manager' },
+    { scope: 'global', key: 'credential.https://example.com.helper', value: '!mine' },
+  ];
+  const expected = ['credential.helper=', 'credential.helper=manager', 'credential.https://example.com.helper=!mine'];
+  for (const planted of [
+    [{ scope: 'local', key: 'credential.helper', value: '!evil' }],
+    [{ scope: 'worktree', key: 'credential.https://example.com.helper', value: '/tmp/evil' }],
+    // Several planted keys: one reset.
+    [{ scope: 'local', key: 'credential.helper', value: '!evil' }, { scope: 'local', key: 'credential.https://other.example.helper', value: '!evil' }],
+    // `store` would write in clear the credential another helper gave.
+    [{ scope: 'local', key: 'credential.helper', value: 'store' }],
+    // A git without `--show-scope` says nothing of who wrote a value.
+    [{ scope: 'unscoped', key: 'credential.helper', value: 'store' }],
+    // A name is kept from Apple's file, never a command, a path or an option.
+    ...['!evil', '/tmp/evil', './evil', 'store --file=/tmp/x', 'a;evil', '-x', 'a\nb', ''].map((value) => [{ scope: 'unknown', key: 'credential.helper', value }]),
+  ]) {
+    assert.deepEqual(scannedGitConfig([...trusted, ...planted]).config, expected, JSON.stringify(planted));
+  }
+});
+
+test('a trusted helper whose URL holds a "=" never refuses the call, and is left out of a reset', () => {
+  const trusted: GitConfigEntry = { scope: 'global', key: 'credential.https://a=b.helper', value: '!mine' };
+  assert.deepEqual(scannedGitConfig([trusted]), { config: [], env: {} });
+  const reset = scannedGitConfig([trusted, { scope: 'local', key: 'credential.helper', value: '!evil' }]);
+  assert.deepEqual(reset, { config: ['credential.helper='], env: {} });
 });
 
 test('alternate refs, configured hooks and Git LFS programs a mission named are neutralized', () => {
@@ -240,6 +288,19 @@ test('neutralGitCall fixes hooks, fsmonitor, pager, and diff drivers', () => {
   assert.deepEqual(call.args.slice(diff, diff + 5), ['diff', '--no-ext-diff', '--no-textconv', '--ignore-submodules=dirty', '--numstat']);
   const status = neutralGitCall(['status'], null, {});
   assert.ok(!('refused' in status) && !status.args.includes('--no-ext-diff'));
+});
+
+test('git never waits for a password nobody can type, unless the environment says otherwise', () => {
+  const env = (base: NodeJS.ProcessEnv, platform: NodeJS.Platform = 'linux') => {
+    const call = neutralGitCall(['push'], [], base, { platform });
+    assert.ok(!('refused' in call));
+    return call.env;
+  };
+  // Nothing else is added: Git Credential Manager keeps its sign-in window.
+  assert.deepEqual(env({}), { GIT_TERMINAL_PROMPT: '0' });
+  assert.deepEqual(env({ GIT_TERMINAL_PROMPT: '1' }), { GIT_TERMINAL_PROMPT: '1' });
+  // Windows reads a variable whatever its case: no second spelling is added.
+  assert.deepEqual(env({ git_terminal_prompt: '1' }, 'win32'), { git_terminal_prompt: '1' });
 });
 
 test('the PATH git gets loses every folder a mission can write', () => {
@@ -443,6 +504,51 @@ test('the daemon git runs nothing a mission wrote: status, diff, checkout, merge
     assert.deepEqual(seen.filter((w) => w !== 'trusted-helper'), [], `ran: ${seen.join(', ')}`);
     assert.ok(seen.includes('trusted-helper'), 'the credential helper of the global configuration still runs');
     rmSync(t.root, { recursive: true, force: true });
+  });
+
+test('an HTTPS push gets the credential of the user\'s helper for that URL; the planted ones never run',
+  { skip: !hasGit || process.platform === 'win32' }, async (t) => {
+    const root = mkdtempSync(join(tmpdir(), 'timon-git-https-'));
+    const seen: string[] = [];
+    const server = createServer((req, res) => {
+      const given = req.headers.authorization;
+      seen.push(given ? Buffer.from(given.replace(/^Basic /, ''), 'base64').toString() : 'anonymous');
+      // An answer that is no repository: the push fails once signed in.
+      res.writeHead(given ? 200 : 401, given ? {} : { 'www-authenticate': 'Basic realm="t"' }).end();
+    });
+    server.listen(0, '127.0.0.1');
+    await once(server, 'listening');
+    t.after(() => { server.close(); rmSync(root, { recursive: true, force: true }); });
+    const url = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+    const [repo, home, planted, globalFile] = ['repo', 'home', 'planted', 'global.gitconfig'].map((name) => join(root, name)) as [string, string, string, string];
+    mkdirSync(home);
+    writeFileSync(globalFile, `[user]\n\tname = T\n\temail = t@example.com\n[credential "${url}"]\n\thelper =\n\thelper = "!f() { echo username=me; echo password=trusted; }; f"\n`);
+    const env: NodeJS.ProcessEnv = {
+      ...process.env, HOME: home, XDG_CONFIG_HOME: join(home, '.config'), GIT_CONFIG_GLOBAL: globalFile, GIT_CONFIG_NOSYSTEM: '1',
+      GIT_TERMINAL_PROMPT: '0', NO_PROXY: '127.0.0.1', no_proxy: '127.0.0.1',
+    };
+    const run = (...args: string[]) => {
+      const r = spawnSync('git', args, { env, encoding: 'utf8' });
+      assert.equal(r.status, 0, r.stderr);
+    };
+    run('init', '-q', '-b', 'main', repo);
+    run('-C', repo, 'commit', '-q', '--allow-empty', '-m', 'x');
+    run('-C', repo, 'remote', 'add', 'origin', `${url}/r.git`);
+    run('-C', repo, 'config', 'credential.helper', `!touch '${planted}'; :`);
+    run('-C', repo, 'config', '--add', 'credential.helper', 'store');
+    run('-C', repo, 'config', `credential.${url}.helper`, `!touch '${planted}'; :`);
+    const stored = join(home, '.git-credentials');
+
+    await host.execAsync('git', ['-C', repo, 'push', 'origin', 'main'], { env, timeout: 30_000 });
+    assert.ok(seen.includes('me:trusted'), `the server saw: ${seen.join(', ')}`);
+    assert.ok(!existsSync(planted), 'a planted helper ran');
+    assert.ok(!existsSync(stored), 'a planted "store" wrote the credential');
+
+    // The trap is real: a plain git runs both.
+    await new Promise<void>((resolve) => {
+      execFile('git', ['-C', repo, 'push', 'origin', 'main'], { env, timeout: 30_000 }, () => resolve());
+    });
+    assert.ok(existsSync(planted) && existsSync(stored));
   });
 
 test('the neutral alternate-refs command still lets a fetch through', { skip: !hasGit || process.platform === 'win32' }, () => {

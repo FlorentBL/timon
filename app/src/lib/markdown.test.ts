@@ -166,3 +166,21 @@ test('the streaming renderer keeps a Windows path as written (TIM-0141)', async 
   assert.match(html, /C:\\Users\\toto\\\.copilot\\files/);
   assert.match(html, /<p>\*plain\*<\/p>/);
 });
+
+test('the text of a package nobody read: words kept, nothing that runs, loads or leads elsewhere', async () => {
+  const { authorMarkdownHtml } = await import('./markdown');
+  const html = authorMarkdownHtml([
+    '# Title', '',
+    '<script>alert(1)</script><img src=x onerror=alert(1)><iframe src="https://evil.example"></iframe>', '',
+    '![a capture](https://evil.example/pixel.png)', '',
+    '[web](https://example.com) [mail](mailto:a@example.com) [run](javascript:alert(1)) [file](file:///etc/passwd) [here](./docs/a.md)', '',
+    '```js', '<b onclick="x()">code</b>', '```',
+  ].join('\n'));
+  assert.match(html, /Title/);
+  assert.match(html, /a capture/);
+  assert.match(html, /href="https:\/\/example\.com"/);
+  assert.match(html, /href="mailto:a@example\.com"/);
+  assert.doesNotMatch(html, /<(?:script|iframe|img|b)\b/i);
+  assert.doesNotMatch(html, /href="(?:javascript|file|\.)/i);
+  assert.doesNotMatch(html, /\ssrc=|<[^>]+\son\w+=/i);
+});

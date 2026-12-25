@@ -41,10 +41,11 @@ export function jobTodoIds(row: Pick<IntegrationRow, 'id'>): number[] {
 }
 
 /** The issues of the job's ideas, each with the keyword its pull request uses. */
-export function jobIssueClosings(row: Pick<IntegrationRow, 'id' | 'series_id'>): IssueClosing[] {
+export function jobIssueClosings(row: Pick<IntegrationRow, 'id' | 'series_id' | 'branch'>): IssueClosing[] {
   const todoIds = jobTodoIds(row);
   if (todoIds.length === 0) return [];
-  const wholeJob = row.series_id ? dbApi.seriesResolvesIssues(row.series_id) : false;
+  // What the planner said for this job's branch, else for its whole series.
+  const wholeJob = row.series_id ? dbApi.seriesResolvesIssues(row.series_id, row.branch) : false;
   const jobsOf = new Map<number, Set<string>>();
   for (const r of dbApi.listTodoIntegrations(todoIds)) {
     const set = jobsOf.get(r.todo_id) ?? new Set<string>();

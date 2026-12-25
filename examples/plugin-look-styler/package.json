@@ -9,6 +9,7 @@
   "timon": {
     "id": "example-look-styler",
     "apiVersion": 15,
+    "categories": ["appearance"],
     "kind": "behavior",
     "label": "Compact look styler",
     "description": "Replaces the mascot configurator of the onboarding and of the agent editor with three short lists and a row of colour swatches.",

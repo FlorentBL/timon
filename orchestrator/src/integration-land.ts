@@ -130,16 +130,25 @@ async function isAncestor(repo: string, ancestor: string, descendant: string): P
 
 type JobRef = Pick<IntegrationRow, 'branch' | 'project' | 'series_id'>;
 
-/** The tasks of the job: on its branch, or in its series and not given a base yet. */
+/**
+ * The tasks of the job: on its branch, or in its series and not given a base
+ * yet. Once the series' plan gave its pipelines branches of their own, a task
+ * with no base belongs to the job its pipeline was planned on, and to none
+ * when its pipeline works on the target.
+ */
 function jobTasks(row: JobRef): TaskRow[] {
   const found = new Map<string, TaskRow>();
   for (const t of dbApi.listTasksByBaseBranch(row.branch)) {
     if (!row.project || !t.project || t.project === row.project) found.set(t.id, t);
   }
   if (row.series_id) {
+    const planned = dbApi.listSeriesPlanLandings(row.series_id).length > 0;
+    const seriesId = row.series_id;
+    const ours = (t: TaskRow): boolean =>
+      !planned || dbApi.seriesPlanLandingForPipeline(seriesId, t.pipeline)?.branch === row.branch;
     for (const t of dbApi.listTasksBySeries(row.series_id)) {
       const sameProject = !row.project || !t.project || t.project === row.project;
-      if (sameProject && (!t.base_branch || t.base_branch === row.branch)) found.set(t.id, t);
+      if (sameProject && (t.base_branch === row.branch || (!t.base_branch && ours(t)))) found.set(t.id, t);
     }
   }
   return [...found.values()];
@@ -171,17 +180,18 @@ export type KeptState = {
 };
 
 /**
- * The planner records one choice per series, its latest job's. An earlier job
- * of the same series (a pilot plans job after job) reads its own end from its
- * tasks: a last task that lands it (`--landing`) means `merge`, none means the
- * work was kept on the branch.
+ * The planner records one choice per job branch of a series. A job whose
+ * branch it has no record of, in a series it planned (an earlier job recorded
+ * before a series could hold several), reads its own end from its tasks: a
+ * last task that lands it (`--landing`) means `merge`, none means the work was
+ * kept on the branch.
  */
 function finishOf(view: JobRef): KeptState['finish'] {
-  const planned = view.series_id ? dbApi.getSeriesPlanLanding(view.series_id) : undefined;
-  if (!planned) return null;
-  if (planned.branch && planned.branch !== view.branch) {
-    return jobTasks(view).some((t) => t.landing) ? 'merge' : 'keep';
-  }
+  if (!view.series_id) return null;
+  const rows = dbApi.listSeriesPlanLandings(view.series_id);
+  if (rows.length === 0) return null;
+  const planned = rows.find((r) => r.branch === view.branch);
+  if (!planned) return jobTasks(view).some((t) => t.landing) ? 'merge' : 'keep';
   return planned.finish === 'merge' || planned.finish === 'keep' ? planned.finish : null;
 }
 

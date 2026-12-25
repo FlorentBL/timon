@@ -23,7 +23,7 @@ export function ProviderInstallConsent({ provider, authorizable, allow, busy, on
   return (
     <div className="space-y-2" data-testid="provider-consent">
       <ConsentLines binaries={authorizable} osCredentials={provider.osCredentials ?? []} credentialDirs={provider.credentialDirs ?? []} />
-      <ul className="m-0 flex list-none flex-col gap-1 p-0 text-[12px]">
+      <ul className="m-0 flex list-none flex-col gap-1 p-0 text-[13px]">
         {provider.binaries.map((binary) => {
           const action = binaryAction(binary);
           return (
@@ -38,13 +38,13 @@ export function ProviderInstallConsent({ provider, authorizable, allow, busy, on
         })}
       </ul>
       {authorizable.length > 0 && (
-        <label className="flex items-start gap-2 text-[12px] leading-relaxed">
+        <label className="flex items-start gap-2 text-[13px] leading-relaxed">
           <input type="checkbox" className="mt-0.5" checked={allow} disabled={busy} onChange={(e) => onAllow(e.target.checked)} />
           <span>{t('providersSettings.install.allow', { count: authorizable.length })}</span>
         </label>
       )}
       {authorizable.length > 0 && !allow && (
-        <p className="m-0 text-[12px] text-muted-foreground">{t('providersSettings.install.allowHint', { settingsPath: settingsPath('models', 'backends') })}</p>
+        <p className="m-0 text-[13px] text-muted-foreground">{t('providersSettings.install.allowHint', { settingsPath: settingsPath('models', 'backends') })}</p>
       )}
     </div>
   );

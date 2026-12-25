@@ -35,6 +35,10 @@ app.on('window-all-closed', () => {});
     response.setHeader('Content-Type', 'text/html');
     if (request.url === '/writer') response.setHeader('Set-Cookie', 'timon_lane_fixture=yes; Path=/; HttpOnly');
     const signedIn = request.headers.cookie?.includes('timon_lane_fixture=yes') ? 'yes' : 'no';
+    if (request.url === '/form') {
+      response.end('<!doctype html><title>Form</title><body style="margin:0"><input id="probe" style="width:400px;height:100px" data-signed-in="form"></body>');
+      return;
+    }
     const color = request.url === '/writer' ? '#d02020' : '#20d020';
     response.end('<!doctype html><title>Lane fixture</title><body style="background:' + color + '" data-signed-in="' + signedIn + '"></body>');
   });
@@ -68,6 +72,27 @@ app.on('window-all-closed', () => {});
       const [, green, red] = image.toBitmap().subarray(pixelOffset, pixelOffset + 4);
       assert.ok(lane === 'writer' ? red > 170 && green < 70 : green > 170 && red < 70, 'capture shows ' + lane);
     }
+    // The user clicks and types in the writer's tab while its agent works there.
+    for (const lane of ['writer', 'reader']) {
+      await command('navigate', lane, { url: url + '/form', commandActor: 'agent' }).catch(error => { throw new Error(lane + ': ' + error.message); });
+      for (let i = 0; i < 80; i++) {
+        const reply = await command('evaluate', lane, { expression: '!!document.getElementById("probe")' });
+        if (reply.result) break;
+        await new Promise(resolve => setTimeout(resolve, 50));
+      }
+    }
+    const typed = async lane => (await command('evaluate', lane, { expression: 'document.getElementById("probe").value', commandActor: 'human' })).result;
+    const human = event => command('input', 'writer', { event, commandActor: 'human' });
+    await human({ type: 'click', x: 50, y: 50 });
+    await human({ type: 'text', text: 'x' });
+    assert.equal(await typed('writer'), 'x');
+    assert.equal(await typed('reader'), '', 'the other lane never gets the user input');
+    const agentClick = () => command('input', 'writer', { event: { type: 'click', x: 50, y: 50 }, commandActor: 'agent' });
+    await assert.rejects(agentClick(), error => error.code === 'browser_user_driving');
+    await command('screenshot', 'writer', { commandActor: 'agent' });
+    await assert.rejects(agentClick(), error => error.code === 'browser_user_driving');
+    await new Promise(resolve => setTimeout(resolve, 3100));
+    await agentClick();
     assert.equal((await command('laneClose', 'writer')).running, false);
     assert.equal((await command('status', 'reader')).activeTabId, reader.activeTabId);
     assert.equal((await command('status')).activeTabId, main.activeTabId);

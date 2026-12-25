@@ -1,0 +1,4 @@
+---
+type: added
+---
+Kanban pipelines can now reuse steps from a step library: write a step once as a versioned template (or duplicate the built-in code, review, merge and doc steps) in the new Steps tab of the Pipelines page, with `timon task step` (agents read the library with the `kanban_step_list` and `kanban_step_get` tools and propose new steps), then insert it with the "+" of any pipeline's canvas, where the step may still set its own instructions and models. A step is its own type: its template names the agent type that runs it (any agent role, your own included; the least busy agent of that type in the project takes it), what it does to the repository (nothing, read the chain's work, write it, or land it) and how it passes (its contract, a decision on one of its fields, or your approval). A pipeline may start with any step, a person's included, and one with no step that touches the repository runs in a project without Git.

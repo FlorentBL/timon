@@ -567,7 +567,7 @@
     },
     "TIMON_VAULT_MCP_SERVER": {
       "label": "Notes connector kept for task agents",
-      "description": "Id of one external MCP server, as the MCP page lists it (for example the account connector that serves your notes). Task agents and the librarian keep it; every other account connector stays off for them. Empty = none."
+      "description": "Id of one external MCP server, as Marketplace → MCP connectors lists it (for example the account connector that serves your notes). Task agents and the librarian keep it; every other account connector stays off for them. Empty = none."
     },
     "TIMON_PREAPPROVED_MCP_TOOLS": {
       "label": "MCP tools allowed without asking",
@@ -681,7 +681,11 @@
     },
     "TIMON_GPT_LIVE_ENABLED": {
       "label": "GPT-Live conversation mode",
-      "description": "Adds a live voice conversation button to the chat composer. Uses the OPENAI_GPT_LIVE_API_KEY secret, billed per minute by OpenAI."
+      "description": "Adds a live voice conversation button to the chat composer. Experimental: it runs on the ChatGPT sign-in of the Codex CLI, on your subscription."
+    },
+    "TIMON_GPT_LIVE_PACE": {
+      "label": "Voice speaking pace",
+      "description": "How quickly the voice talks in a live conversation. It is asked of the voice model when a call opens, so it applies from the next call."
     }
   }
 }

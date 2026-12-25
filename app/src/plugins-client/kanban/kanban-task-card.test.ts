@@ -219,6 +219,39 @@ test('a blocked or interrupted task says why in the context zone, and a finished
   }
 });
 
+test('a long blocked reason is folded to three lines and unfolds without opening or dragging the card', async () => {
+  const m = await mount();
+  const reason = Array.from({ length: 12 }, (_, i) => `Line ${i + 1}: the check failed`).join('\n');
+  try {
+    await m.render(task({ status: 'BLOCKED', blocked_reason: reason }));
+    const text = () => m.zone('context')!.querySelector<HTMLElement>('[data-blocked-reason] p')!;
+    const toggle = () => m.zone('context')!.querySelector<HTMLButtonElement>('[data-blocked-reason] button');
+    assert.equal(text().textContent, reason);
+    assert.match(text().className, /line-clamp-3/);
+    assert.match(text().className, /whitespace-pre-wrap/, 'line breaks kept');
+    assert.equal(toggle()?.getAttribute('aria-expanded'), 'false');
+    assert.equal(toggle()?.textContent, 'Show more');
+
+    await m.click(toggle());
+    assert.equal(toggle()?.getAttribute('aria-expanded'), 'true');
+    assert.doesNotMatch(text().className, /line-clamp/);
+    assert.match(text().className, /max-h-48 overflow-y-auto/, 'unfolded, it scrolls inside the card');
+    assert.equal(text().getAttribute('tabindex'), '0', 'and the keyboard reaches the scroll');
+    await m.click(toggle());
+    assert.match(text().className, /line-clamp-3/);
+
+    const drag = new window.Event('dragstart', { bubbles: true, cancelable: true });
+    toggle()!.dispatchEvent(drag);
+    assert.equal(drag.defaultPrevented, true);
+    assert.deepEqual(m.gestures, [], 'the toggle neither opens nor drags the card');
+
+    await m.render(task({ status: 'BLOCKED', blocked_reason: 'Waits for a review' }));
+    assert.equal(toggle(), null, 'a short reason has no toggle');
+  } finally {
+    await m.unmount();
+  }
+});
+
 test('a blocked card says for how long, no other card does (#589)', async () => {
   const m = await mount();
   try {
@@ -269,6 +302,59 @@ test('a ready task the dispatcher holds says why and since when, and loses it on
       code: 'max_parallel', reason: 'x', current: 8, max: 8, since: NOW, checked_at: NOW,
     } }));
     assert.ok(!m.card().querySelector('[data-dispatch-wait]'), 'only a PENDING task says it');
+  } finally {
+    await m.unmount();
+  }
+});
+
+test('a step whose chain waits for an approval gets the waiting tile, worded for who reads it', async () => {
+  const m = await mount();
+  const approval = {
+    id: 'a-1', step_id: 'review', iteration: 1, status: 'pending' as const, requested_at: NOW,
+    owner_user_id: 'u-1', owner_name: 'Olivia', can_resolve: true, root_title: 'Add the inbox',
+  };
+  const answer = () => m.card().querySelector('[data-needs-you-answer]');
+  try {
+    await m.render(task({ status: 'DONE', type: 'review', awaiting_approval: approval }));
+    assert.equal(m.card().getAttribute('data-awaiting-approval'), 'a-1');
+    assert.equal(m.card().querySelector('[data-card-title]')?.textContent, 'Add the inbox', 'named after the job');
+    assert.match(m.text('context'), /Step review.*Waiting for your approval/);
+    assert.equal(m.zone('identity'), null, 'no agent');
+    await m.click(answer());
+    assert.deepEqual(m.gestures, ['open'], 'the task\'s window holds the decision');
+    await m.render(task({ status: 'DONE', type: 'review', awaiting_approval: { ...approval, can_resolve: false } }));
+    assert.match(m.text('context'), /Waiting for Olivia's approval/);
+    assert.ok(!answer(), 'no button for someone else');
+    await m.render(task({ status: 'DONE', type: 'review', awaiting_approval: { ...approval, can_resolve: false, owner_name: null } }));
+    assert.match(m.text('context'), /Waiting for its owner's approval/);
+    await m.render(task({ status: 'DONE', type: 'review' }));
+    assert.equal(m.zone('context'), null, 'decided, the ordinary tile');
+  } finally {
+    await m.unmount();
+  }
+});
+
+test('a person\'s step says for whom and until when; a blocked one keeps its pill in its own column', async () => {
+  const m = await mount();
+  const person = { id: 'h-1', step_id: 'sign-off', deadline_at: null, can_answer: true };
+  const answer = () => m.card().querySelector('[data-needs-you-answer]');
+  try {
+    await m.render(task({ type: 'chore', awaiting_person: person }));
+    assert.equal(m.card().getAttribute('data-awaiting-person'), 'h-1');
+    assert.equal(m.card().querySelector('[data-card-title]')?.textContent, 'Lay the tile out', 'an older daemon names no job');
+    assert.match(m.text('context'), /Step sign-off.*Waiting for your answer/);
+    await m.click(answer());
+    assert.deepEqual(m.gestures, ['open'], 'outside the board, the button opens the task, where the form is');
+    await m.render(task({ type: 'chore', awaiting_person: { ...person, can_answer: false, deadline_at: Date.UTC(2026, 10, 5, 9, 30) } }));
+    assert.match(m.text('context'), /Waiting for a person · until /);
+    assert.ok(!answer());
+
+    await m.render(task({ type: 'chore', status: 'BLOCKED', awaiting_person: person }));
+    const pill = m.zone('context')?.querySelector<HTMLElement>('[data-awaiting-person="h-1"]');
+    assert.equal(pill?.textContent, 'Waiting for your answer');
+    assert.ok(!m.card().hasAttribute('data-needs-you-card'));
+    await m.render(task({ type: 'chore' }));
+    assert.equal(m.zone('context'), null, 'answered, no pill');
   } finally {
     await m.unmount();
   }

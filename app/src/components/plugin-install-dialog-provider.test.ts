@@ -80,8 +80,14 @@ test('provider sheet: consent lines, resolved path, authorization only when tick
     assert.ok(!dialog().querySelector('[data-testid="updates-unsigned"]'), 'a takeover is no update');
 
     await render({ ...preview(null), updatesUnsigned: true });
-    assert.match(dialog().querySelector('[data-testid="updates-unsigned"]')?.textContent ?? '', /Update from an unsigned copy.*kept/);
+    assert.match(dialog().querySelector('[data-testid="updates-unsigned"]')?.textContent ?? '', /This file is signed\. An unsigned development copy.*data, settings and grants are kept/);
     assert.ok(!dialog().querySelector('[data-testid="replaces-package"]'), 'an update withdraws nothing');
+
+    // The very release installed: said before the click, not refused after it.
+    await render({ ...preview(null), format: 'archive', installed: { version: '1.0.0', linked: false }, installable: false, blocked: 'already-installed' });
+    assert.match(dialog().querySelector('[data-testid="already-installed"]')?.textContent ?? '', /already installed.*remove it first/);
+    assert.doesNotMatch(dialog().textContent ?? '', /Installing replaces it/);
+    assert.equal(dialog().querySelector<HTMLButtonElement>('[data-testid="install-action"]')?.disabled, true);
 
     // TODO #763: the daemon's Node is too old for this package — said, and the button stays off.
     await render({ ...preview(null), installable: false, blocked: 'node-engine', engineError: 'plugin `acme-provider` requires Node >=22.5 (engines.node), but this Timon daemon runs Node 20.18.3.' });

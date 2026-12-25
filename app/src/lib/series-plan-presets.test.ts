@@ -1,10 +1,10 @@
 /**
  * The model presets bar of the series planner, mounted for real in the form
- * (`components/series-plan-presets.tsx`): save a column from the floppy beside
- * its header, apply a preset to the column chosen at apply time (primary,
- * fallback) or to a group, and the
- * edges — roles outside the mode, pairs the catalogue no longer offers, a name
- * already taken.
+ * (`components/series-plan-presets.tsx`). Since slice 12 it lives in a bloc's
+ * unfolded models: save a column from the floppy beside its header, apply a
+ * preset to the column chosen at apply time (primary, fallback), and the
+ * edges — roles outside the bloc's pipeline, pairs the catalogue no longer
+ * offers, a name already taken, the pipeline a preset names.
  *
  * The store is the real one (`hooks/use-plan-presets.ts`) over a fake daemon
  * that keeps what it is sent, so a save is proven by the `PUT` it produces.
@@ -24,6 +24,9 @@ const CATALOG = {
 };
 
 let served = 0;
+/** What the daemon's list of Kanban pipelines answers: an empty list (the
+ *  built-ins only) unless a test says otherwise. */
+let pipelinesRoute: () => Response | Promise<Response> = () => Response.json({ pipelines: [] });
 
 type StoredPreset = Omit<PlanPreset, 'updatedAt'> & { updatedAt?: number };
 
@@ -33,7 +36,7 @@ async function mount(form: SeriesPlanFormPayload, initial: StoredPreset[] = []) 
   const install = (key: string, v: unknown) => Object.defineProperty(globalThis, key, { value: v, configurable: true, writable: true });
   for (const key of [
     'window', 'document', 'navigator', 'HTMLElement', 'HTMLButtonElement', 'HTMLTextAreaElement', 'HTMLInputElement',
-    'HTMLDivElement', 'SVGElement', 'Element', 'Node', 'Event', 'CustomEvent', 'KeyboardEvent', 'MouseEvent', 'FocusEvent',
+    'HTMLDivElement', 'HTMLSelectElement', 'SVGElement', 'Element', 'Node', 'Event', 'CustomEvent', 'KeyboardEvent', 'MouseEvent', 'FocusEvent',
     'MutationObserver', 'getComputedStyle', 'DOMRect', 'DocumentFragment', 'Text', 'ShadowRoot',
   ] as const) {
     install(key, (dom.window as unknown as Record<string, unknown>)[key]);
@@ -56,6 +59,7 @@ async function mount(form: SeriesPlanFormPayload, initial: StoredPreset[] = []) 
       }
       return Response.json({ presets: stored });
     }
+    if (url === '/api/ui/kanban/pipelines') return pipelinesRoute();
     if (url !== '/api/ui/backends/catalog') return new Response(null, { status: 404 });
     const response = Response.json(CATALOG);
     const read = response.json.bind(response);
@@ -77,8 +81,7 @@ async function mount(form: SeriesPlanFormPayload, initial: StoredPreset[] = []) 
     }));
   });
   await until(() => served > 0, 'the backend catalog to be read');
-  await until(() => store.planPresetsStore.snapshot().ready, 'the presets to be read');
-  await until(() => true, 'the catalog and the presets to reach the form');
+  await until(() => true, 'the catalog to reach the form');
 
   const click = async (el: HTMLElement) => { await React.act(async () => { el.click(); }); };
   const type = async (el: HTMLInputElement, value: string) => {
@@ -86,6 +89,13 @@ async function mount(form: SeriesPlanFormPayload, initial: StoredPreset[] = []) 
       Object.getOwnPropertyDescriptor(dom.window.HTMLInputElement.prototype, 'value')!.set!.call(el, value);
       el.dispatchEvent(new dom.window.Event('input', { bubbles: true }));
     });
+  };
+  /** Picks `value` in the bloc's Pipeline dropdown: opens it, clicks the entry. */
+  const select = async (trigger: HTMLButtonElement, value: string) => {
+    const entry = () => document.querySelector<HTMLButtonElement>(`[data-testid="bloc-destination-list"] [data-pipeline-option="${value}"]`);
+    if (trigger.getAttribute('aria-expanded') !== 'true') await click(trigger);
+    await until(() => entry() !== null, `the entry ${value} to be offered`);
+    await click(entry()!);
   };
   const options = () => Array.from(document.querySelectorAll<HTMLButtonElement>('[role="dialog"] [data-picker-row]'));
   const optionLabel = (o: Element) => o.querySelector('span > span')?.textContent ?? '';
@@ -103,50 +113,51 @@ async function mount(form: SeriesPlanFormPayload, initial: StoredPreset[] = []) 
     await click(option);
     await until(() => options().length === 0, 'the model picker to close on its pick');
   };
-  const pickers = (el: ParentNode = document.body, title?: string) =>
-    Array.from(el.querySelectorAll<HTMLButtonElement>('button[aria-haspopup="dialog"]')).filter((b) => !title || b.title === title);
-  /** The general bar sits under the groups: the last one in the form. */
-  const generalBar = () => Array.from(document.querySelectorAll<HTMLElement>('[data-testid="preset-bar"]')).at(-1)!;
-  const chip = (bar: HTMLElement, name: string) =>
-    bar.querySelector<HTMLButtonElement>(`[data-preset-chip="${name}"] [data-preset-apply]`)!;
-  /** The floppy of a column header; the general matrix's is the last one in the form. */
-  const saveButton = (which: 'main' | 'fallback', scope: ParentNode = document) =>
-    Array.from(scope.querySelectorAll<HTMLButtonElement>(`[data-preset-save="${which}"]`)).at(-1)!;
+  const card = () => document.querySelector<HTMLElement>('[data-testid="plan-bloc"]')!;
+  const menu = () => card().querySelector<HTMLButtonElement>('[data-testid="bloc-destination"]')!;
+  /** Unfolds the first bloc's models, where its presets live: the bar reads
+   *  them when it first shows. */
+  const unfold = async () => {
+    const button = card().querySelector<HTMLButtonElement>('[data-testid="bloc-customise"]')!;
+    if (button.getAttribute('aria-expanded') !== 'true') await click(button);
+    const models = card().querySelector<HTMLButtonElement>('[role="tab"][data-tab="models"]');
+    if (models && models.getAttribute('aria-selected') !== 'true') await click(models);
+    await until(() => store.planPresetsStore.snapshot().ready, 'the presets to be read');
+    await until(() => true, 'the presets to reach the form');
+  };
+  const panel = () => card().querySelector<HTMLElement>('[data-testid="bloc-models-panel"]')!;
+  const bar = () => panel().querySelector<HTMLElement>('[data-testid="preset-bar"]')!;
+  /** The first bloc's pickers: the Model row across the roles, then the Fallback row. */
+  const pickers = () => Array.from(panel().querySelectorAll<HTMLButtonElement>('button[aria-haspopup="dialog"]'));
+  /** A picker by the start of its title ("Fallback of the Coder"). */
+  const cell = (title: string) => pickers().find((b) => b.title.startsWith(`${title} for `))!;
+  const chip = (name: string) => bar().querySelector<HTMLButtonElement>(`[data-preset-chip="${name}"] [data-preset-apply]`)!;
+  const saveButton = (which: 'main' | 'fallback') => panel().querySelector<HTMLButtonElement>(`[data-preset-save="${which}"]`)!;
   /** A chip asks the column; with a single column on offer it applies at once. */
-  const applyTo = async (bar: HTMLElement, name: string, which: 'main' | 'fallback') => {
-    await click(chip(bar, name));
+  const applyTo = async (name: string, which: 'main' | 'fallback') => {
+    await click(chip(name));
     const choice = document.querySelector<HTMLButtonElement>(`[data-preset-apply-to="${which}"]`);
     if (choice) await click(choice);
   };
-  const saveAs = async (which: 'main' | 'fallback', name: string, scope: ParentNode = document) => {
-    await click(saveButton(which, scope));
+  const saveAs = async (which: 'main' | 'fallback', name: string) => {
+    await click(saveButton(which));
     await until(() => !!document.querySelector('[data-preset-name]'), 'the save popover to open');
     await type(document.querySelector<HTMLInputElement>('[data-preset-name]')!, name);
     await click(document.querySelector<HTMLButtonElement>('[data-preset-name-confirm]')!);
   };
   const settled = async () => { await React.act(async () => { await store.planPresetsSettled(); }); };
-  const mode = async (fragment: string) => {
-    await click(Array.from(document.querySelectorAll<HTMLButtonElement>('button[aria-pressed]')).find((b) => b.title.includes(fragment))!);
-  };
-  const headers = () => Array.from(document.querySelectorAll<HTMLButtonElement>('button[data-group-header]'));
-  const panel = (header: HTMLButtonElement) => document.getElementById(header.getAttribute('aria-controls')!)!;
+  const launchButton = () => document.querySelector<HTMLButtonElement>('[data-testid="plan-launch"]')!;
   const launch = async () => {
-    const button = Array.from(document.querySelectorAll('button')).find((b) => b.textContent === 'Launch')!;
     const before = answers.length;
-    await click(button);
+    await click(launchButton());
     await until(() => answers.length > before, 'the plan to be submitted');
     return answers.at(-1)!;
   };
   const unmount = async () => { await React.act(async () => { root.unmount(); }); dom.window.close(); };
-  return { answers, puts, click, type, choose, pickers, generalBar, chip, saveButton, applyTo, saveAs, settled, mode, headers, panel, launch, unmount, until };
+  return { answers, puts, click, type, select, choose, card, menu, unfold, panel, bar, pickers, cell, chip, saveButton, applyTo, saveAs, settled, launchButton, launch, unmount, until };
 }
 
 const plain: SeriesPlanFormPayload = { kind: 'series_plan', chantier: 'Job', volets: [{ title: 'A' }] };
-const grouped: SeriesPlanFormPayload = {
-  kind: 'series_plan',
-  chantier: 'Big job',
-  volets: [{ title: 'Rename a label', group: 'simple' }, { title: 'Rewrite the scheduler', group: 'complex' }],
-};
 
 const night: StoredPreset = {
   id: 'p-night',
@@ -158,14 +169,14 @@ const night: StoredPreset = {
   },
 };
 
-test('the floppy beside MODEL saves the primary column under the typed name, and the chip appears', async () => {
+test('the floppy beside MODEL saves the bloc\'s primary column under the typed name, and the chip appears', async () => {
   const r = await mount(plain);
   try {
-    const bar = r.generalBar();
-    assert.match(bar.textContent!, /No preset yet/);
+    await r.unfold();
+    assert.match(r.bar().textContent!, /No preset yet/);
     assert.equal(r.saveButton('main').disabled, true, 'nothing to save before a pick');
-    await r.choose(r.pickers(document.body, 'Primary model')[0]!, 'Opus'); // coder
-    await r.choose(r.pickers(document.body, 'Fallback if the primary model runs out of quota')[1]!, 'GPT-5.5'); // coder fallback
+    await r.choose(r.cell('Model of the Coder'), 'Opus');
+    await r.choose(r.cell('Fallback of the Coder'), 'GPT-5.5');
     await r.saveAs('main', 'Day');
     await r.settled();
     assert.equal(r.puts.length, 1);
@@ -173,58 +184,50 @@ test('the floppy beside MODEL saves the primary column under the typed name, and
     assert.equal(saved!.name, 'Day');
     // The fallback pick stays out: the primary column was saved.
     assert.deepEqual(saved!.roles, { code: { backend: 'claude', model: 'opus' } });
-    assert.ok(r.chip(r.generalBar(), 'Day'));
+    assert.ok(r.chip('Day'));
     assert.match(document.querySelector('[data-testid="preset-saved"]')!.textContent!, /Saved as “Day”/);
   } finally { await r.unmount(); }
 });
 
-test('the floppy beside FALLBACK saves the fallback picks, the orchestrator included', async () => {
-  const r = await mount(plain);
-  try {
-    const fallbacks = r.pickers(document.body, 'Fallback if the primary model runs out of quota');
-    await r.choose(fallbacks[0]!, 'GPT-5.5'); // orchestrator
-    await r.choose(fallbacks[1]!, 'Sonnet'); // coder
-    await r.choose(r.pickers(document.body, 'Primary model')[0]!, 'Opus');
-    await r.saveAs('fallback', 'Backup');
-    await r.settled();
-    assert.deepEqual(r.puts[0]!.presets[0]!.roles, {
-      orchestrator: { backend: 'codex', model: 'gpt-5.5' },
-      code: { backend: 'claude', model: 'sonnet' },
-    });
-  } finally { await r.unmount(); }
-});
-
-test('a preset asks its column when applied: primary, then fallback', async () => {
+test('a preset asks its column when applied: primary, then fallback; it sets the bloc, never the pilot', async () => {
   const r = await mount(plain, [night]);
   try {
-    await r.click(r.chip(r.generalBar(), 'Night'));
+    await r.unfold();
+    await r.click(r.chip('Night'));
     assert.ok(document.querySelector('[data-preset-apply-to="main"]'), 'the column is asked');
-    assert.ok(document.querySelector('[data-preset-apply-to="fallback"]'));
     await r.click(document.querySelector<HTMLButtonElement>('[data-preset-apply-to="main"]')!);
-    // The orchestrator's primary model is the running mission: never set from a preset.
-    assert.deepEqual((await r.launch()).roles, {
-      code: { backend: 'claude', model: 'opus' },
-      review: { backend: 'claude', model: 'sonnet' },
-    });
-    await r.applyTo(r.generalBar(), 'Night', 'fallback');
-    assert.deepEqual((await r.launch()).roles, {
-      orchestrator: { fallbackBackend: 'codex', fallbackModel: 'gpt-5.5' },
-      code: { backend: 'claude', model: 'opus', fallbackBackend: 'claude', fallbackModel: 'opus' },
-      review: { backend: 'claude', model: 'sonnet', fallbackBackend: 'claude', fallbackModel: 'sonnet' },
+    const first = await r.launch();
+    assert.deepEqual(first.roles, {});
+    assert.deepEqual(first.groups, { A: { code: { backend: 'claude', model: 'opus' }, review: { backend: 'claude', model: 'sonnet' } } });
+    await r.applyTo('Night', 'fallback');
+    assert.deepEqual((await r.launch()).groups, {
+      A: {
+        code: { backend: 'claude', model: 'opus', fallbackBackend: 'claude', fallbackModel: 'opus' },
+        review: { backend: 'claude', model: 'sonnet', fallbackBackend: 'claude', fallbackModel: 'sonnet' },
+      },
     });
     assert.equal(r.puts.length, 0, 'applying writes nothing');
   } finally { await r.unmount(); }
 });
 
-test('a preset only sets the roles of the chosen mode', async () => {
+test('a preset only sets the rows of the bloc\'s pipeline', async () => {
   const r = await mount(plain, [night]);
   try {
-    await r.mode('merge as you go'); // kanban-code-self: orchestrator, code, doc
-    await r.applyTo(r.generalBar(), 'Night', 'main');
-    assert.deepEqual((await r.launch()).roles, { code: { backend: 'claude', model: 'opus' } });
-    // Back on the full pipeline, the reviewer was never set.
-    await r.mode('code → review → merge');
-    assert.deepEqual((await r.launch()).roles, { code: { backend: 'claude', model: 'opus' } });
+    await r.select(r.menu(), 'code-self'); // code, doc
+    await r.unfold();
+    await r.applyTo('Night', 'main');
+    assert.deepEqual((await r.launch()).groups, { A: { code: { backend: 'claude', model: 'opus' } } });
+  } finally { await r.unmount(); }
+});
+
+test('on a new mission, a preset sets the mission\'s model, and only the primary column is offered', async () => {
+  const r = await mount(plain, [{ id: 'p-m', name: 'Mission', roles: { mission: { backend: 'codex', model: 'gpt-5.5' } } }]);
+  try {
+    await r.select(r.menu(), 'new-mission');
+    await r.unfold();
+    assert.ok(!r.panel().querySelector('[data-preset-save="fallback"]'));
+    await r.applyTo('Mission', 'main');
+    assert.deepEqual((await r.launch()).groups, { A: { mission: { backend: 'codex', model: 'gpt-5.5' } } });
   } finally { await r.unmount(); }
 });
 
@@ -239,8 +242,9 @@ test('a pair the catalogue no longer offers is left out and named under the bar'
     },
   }]);
   try {
-    await r.applyTo(r.generalBar(), 'Old', 'main');
-    assert.deepEqual((await r.launch()).roles, { review: { backend: 'claude', model: 'sonnet' } });
+    await r.unfold();
+    await r.applyTo('Old', 'main');
+    assert.deepEqual((await r.launch()).groups, { A: { review: { backend: 'claude', model: 'sonnet' } } });
     const orphans = document.querySelector<HTMLElement>('[data-testid="preset-orphans"]')!;
     assert.match(orphans.textContent!, /Coder \(claude@gone \/ opus\)/);
     assert.match(orphans.textContent!, /claude \/ haiku/);
@@ -249,31 +253,11 @@ test('a pair the catalogue no longer offers is left out and named under the bar'
   } finally { await r.unmount(); }
 });
 
-test('applying a preset in a group switches it to its own models, on the chosen column', async () => {
-  const r = await mount(grouped, [night]);
-  try {
-    const header = r.headers()[0]!;
-    await r.click(header);
-    assert.equal(header.querySelector('[data-testid="group-status"]')!.textContent, 'General models');
-    const bar = r.panel(header).querySelector<HTMLElement>('[data-testid="preset-bar"]')!;
-    await r.applyTo(bar, 'Night', 'fallback');
-    assert.equal(header.querySelector('[data-testid="group-status"]')!.textContent, 'Own models');
-    const answer = await r.launch();
-    assert.deepEqual(answer.roles, {});
-    // A group has no orchestrator row: that pair of the preset is not for it.
-    assert.deepEqual(answer.groups, {
-      simple: {
-        code: { fallbackBackend: 'claude', fallbackModel: 'opus' },
-        review: { fallbackBackend: 'claude', fallbackModel: 'sonnet' },
-      },
-    });
-  } finally { await r.unmount(); }
-});
-
 test('saving under a name already taken asks first, then replaces that preset in place', async () => {
   const r = await mount(plain, [night]);
   try {
-    await r.choose(r.pickers(document.body, 'Primary model')[0]!, 'Sonnet');
+    await r.unfold();
+    await r.choose(r.pickers()[0]!, 'Sonnet');
     await r.saveAs('main', 'night');
     const confirm = document.querySelector<HTMLElement>('[data-testid="preset-overwrite"]')!;
     assert.match(confirm.textContent!, /“night” already exists/);
@@ -291,8 +275,9 @@ test('saving under a name already taken asks first, then replaces that preset in
 test('the menu of a preset renames it and deletes it after a confirmation', async () => {
   const r = await mount(plain, [night]);
   try {
+    await r.unfold();
     const openMenu = async (name: string) => {
-      await r.click(r.generalBar().querySelector<HTMLButtonElement>(`[data-preset-chip="${name}"] [data-preset-menu]`)!);
+      await r.click(r.bar().querySelector<HTMLButtonElement>(`[data-preset-chip="${name}"] [data-preset-menu]`)!);
       await r.until(() => !!document.querySelector('[data-preset-rename]'), 'the preset menu to open');
     };
     await openMenu('Night');
@@ -301,7 +286,7 @@ test('the menu of a preset renames it and deletes it after a confirmation', asyn
     await r.click(document.querySelector<HTMLButtonElement>('[data-preset-name-confirm]')!);
     await r.settled();
     assert.equal(r.puts.at(-1)!.presets[0]!.name, 'Weekend');
-    assert.ok(r.chip(r.generalBar(), 'Weekend'));
+    assert.ok(r.chip('Weekend'));
 
     await openMenu('Weekend');
     await r.click(document.querySelector<HTMLButtonElement>('[data-preset-delete]')!);
@@ -311,16 +296,98 @@ test('the menu of a preset renames it and deletes it after a confirmation', asyn
     await r.click(document.querySelector<HTMLButtonElement>('[data-preset-delete-confirm]')!);
     await r.settled();
     assert.deepEqual(r.puts.at(-1)!.presets, []);
-    assert.match(r.generalBar().textContent!, /No preset yet/);
+    assert.match(r.bar().textContent!, /No preset yet/);
   } finally { await r.unmount(); }
 });
 
 test('a column showing the resolved defaults can be saved as it is shown', async () => {
   const r = await mount({ ...plain, defaults: { code: { model: 'claude / opus', fallback: 'codex / gpt-5.5' } } });
   try {
+    await r.unfold();
     assert.equal(r.saveButton('main').disabled, false, 'the defaults on screen are something to save');
     await r.saveAs('fallback', 'Defaults');
     await r.settled();
     assert.deepEqual(r.puts[0]!.presets[0]!.roles, { code: { backend: 'codex', model: 'gpt-5.5' } });
   } finally { await r.unmount(); }
+});
+
+/* ── Pipelines: a preset keeps the one it was saved for ── */
+
+test('a preset stores the bloc\'s pipeline, and applying it moves the bloc to that pipeline again', async () => {
+  const self: StoredPreset = { id: 'p-self', name: 'Self', roles: { code: { backend: 'claude', model: 'sonnet' } }, pipeline: 'code-self' };
+  const r = await mount(plain, [night, self]);
+  try {
+    await r.unfold();
+    await r.choose(r.pickers()[0]!, 'Opus'); // coder, on `full`
+    await r.saveAs('main', 'Day');
+    await r.settled();
+    const sent = r.puts[0]!.presets;
+    assert.equal(sent.find((p) => p.name === 'Day')!.pipeline, 'full');
+    assert.equal(sent.find((p) => p.name === 'Self')!.pipeline, 'code-self');
+    assert.equal('pipeline' in sent.find((p) => p.name === 'Night')!, false, 'an older preset goes back as it came');
+
+    await r.applyTo('Self', 'main');
+    assert.equal(r.menu().value, 'code-self');
+    assert.ok(!document.querySelector('[data-testid="preset-pipeline-missing"]'));
+    assert.deepEqual(await r.launch(), {
+      mode: 'kanban-full', roles: {},
+      blocs: { A: { kind: 'pipeline', pipeline: 'code-self' } },
+      groups: { A: { code: { backend: 'claude', model: 'sonnet' } } },
+      note: undefined,
+    });
+  } finally { await r.unmount(); }
+});
+
+test('a preset whose pipeline was deleted falls back to full, says so, and still sets its models', async () => {
+  const gone: StoredPreset = {
+    id: 'p-gone', name: 'Gone', pipeline: 'gone-flow',
+    roles: { code: { backend: 'claude', model: 'opus' }, review: { backend: 'claude', model: 'sonnet' } },
+  };
+  const r = await mount(plain, [gone]);
+  try {
+    await r.select(r.menu(), 'code-self'); // no reviewer row
+    await r.unfold();
+    await r.applyTo('Gone', 'main');
+    const said = document.querySelector<HTMLElement>('[data-testid="preset-pipeline-missing"]')!;
+    assert.match(said.textContent!, /Its pipeline “gone-flow” no longer exists: .+ is used instead\./);
+    assert.equal(r.menu().value, 'full');
+    // The pairs go to the rows of `full`: the reviewer is set too.
+    assert.deepEqual((await r.launch()).groups, { A: { code: { backend: 'claude', model: 'opus' }, review: { backend: 'claude', model: 'sonnet' } } });
+  } finally { await r.unmount(); }
+});
+
+test('a preset applied before the pipelines are read keeps its pairs for rows full does not have', async () => {
+  // `probe` runs its code step on the research role, absent from `full`.
+  const step = (s: Record<string, unknown>) => ({
+    instructions: '', output: {}, proof: [], on: {}, maxIterations: 3, terminal: false, scope: 'part', createdBy: 'daemon', ...s,
+  });
+  const probe = {
+    id: 'probe', name: 'Probe', version: 1, builtin: false, owner_user_id: 'u1', created_at: 1, updated_at: 2, steps: [
+      step({ id: 'code', kind: 'code', role: 'research', on: { pass: 'review' } }),
+      step({ id: 'review', kind: 'review', role: 'review', on: { fail: 'code' }, terminal: true }),
+    ],
+  };
+  let release: () => void = () => {};
+  const gate = new Promise<void>((resolve) => { release = resolve; });
+  pipelinesRoute = async () => { await gate; return Response.json({ pipelines: [probe] }); };
+  const preset: StoredPreset = {
+    id: 'p-probe', name: 'Probe', pipeline: 'probe',
+    roles: { research: { backend: 'claude', model: 'opus' }, review: { backend: 'codex', model: 'gpt-5.5' } },
+  };
+  const r = await mount(plain, [preset]);
+  try {
+    await r.unfold();
+    await r.applyTo('Probe', 'main');
+    assert.equal(r.menu().value, 'probe');
+    assert.equal(r.launchButton().disabled, true, 'the launch waits for the list');
+
+    release();
+    await r.until(() => !r.launchButton().disabled, 'the list to be read');
+    assert.deepEqual((await r.launch()).groups, {
+      A: { research: { backend: 'claude', model: 'opus' }, review: { backend: 'codex', model: 'gpt-5.5' } },
+    });
+  } finally {
+    await r.unmount();
+    pipelinesRoute = () => Response.json({ pipelines: [] });
+  }
 });

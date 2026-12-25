@@ -112,7 +112,7 @@ function CurationRunDialog({ runId, onClose }: { runId: string; onClose: () => v
               return (
                 <li
                   key={r.id}
-                  className="rounded-md border border-border bg-card/40 p-2.5 text-[12px] leading-snug"
+                  className="rounded-md border border-border bg-panel-card/40 p-2.5 text-[12px] leading-snug"
                 >
                   <div className="mb-1.5 flex flex-wrap items-center gap-1.5">
                     <span className={cn('rounded border px-1.5 py-0.5 text-[10px]', actionClass)}>
@@ -334,7 +334,7 @@ function CurationRuns({ onOpenRun }: { onOpenRun: (runId: string) => void }) {
               <button
                 type="button"
                 onClick={() => onOpenRun(r.runId)}
-                className="flex w-full items-center gap-3 rounded-lg border border-border bg-card/40 px-3 py-2 text-left transition-colors hover:border-foreground/25 hover:bg-muted/50"
+                className="flex w-full items-center gap-3 rounded-lg border border-border bg-panel-card/40 px-3 py-2 text-left transition-colors hover:border-foreground/25 hover:bg-muted/50"
               >
                 <span className="tabular-nums text-[11px] text-muted-foreground/80">
                   {formatDateTime(r.ts, {
@@ -367,7 +367,7 @@ function CurationRuns({ onOpenRun }: { onOpenRun: (runId: string) => void }) {
 
 function StatCard({ label, value, accent }: { label: string; value?: number; accent?: boolean }) {
   return (
-    <div className={cn('rounded-xl border bg-card/40 px-4 py-3', accent ? 'border-primary/40' : 'border-border')}>
+    <div className={cn('rounded-xl border bg-panel-card/40 px-4 py-3', accent ? 'border-primary/40' : 'border-border')}>
       <div className={cn('tabular-nums text-2xl font-semibold', accent ? 'text-primary' : 'text-foreground')}>
         {value ?? '—'}
       </div>
@@ -381,7 +381,7 @@ function ProposalRow({ p, onAccept, onReject }: { p: Proposal; onAccept: () => v
   const [busy, setBusy] = useState(false);
   const wrap = (fn: () => void) => async () => { setBusy(true); try { await fn(); } finally { setBusy(false); } };
   return (
-    <li className="rounded-lg border border-border bg-card/30 px-3.5 py-2.5">
+    <li className="rounded-lg border border-border bg-panel-card/30 px-3.5 py-2.5">
       <div className="flex flex-wrap items-center gap-2 text-[11px]">
         <Badge variant={k.variant} className="h-5 px-1.5 text-[10px]">{k.icon} {t(`memoryPage.kind.${p.kind}`)}</Badge>
         <span className="tabular-nums text-muted-foreground">×{p.count}</span>
@@ -550,7 +550,7 @@ function AgentView({ agent }: { agent: string }) {
           </div>
           <div className="grid gap-2">
             {byKind[k].map((f) => (
-              <div key={f.hash} className="rounded-lg border border-border bg-card/30 px-3.5 py-2.5">
+              <div key={f.hash} className="rounded-lg border border-border bg-panel-card/30 px-3.5 py-2.5">
                 <div className="flex items-center gap-2 text-[10.5px] text-muted-foreground">
                   {f.count > 1 && <Badge variant="outline" className="h-4 px-1 text-[9.5px]">×{f.count}</Badge>}
                   <span className="ml-auto">{f.lastTs ? formatRelativeTime(f.lastTs) : ''}</span>
@@ -567,7 +567,7 @@ function AgentView({ agent }: { agent: string }) {
           <div className="mb-2 flex items-center gap-2">
             <span className="text-[12px] font-semibold">⚠️ {t('memoryPage.injectedPitfalls')}</span>
           </div>
-          <div className="memory-md rounded-lg border border-border bg-card/20 px-4 py-3"
+          <div className="memory-md rounded-lg border border-border bg-panel-card/20 px-4 py-3"
             dangerouslySetInnerHTML={{ __html: mdToSafeHtml(piegesClean) }} />
         </section>
       )}
@@ -765,9 +765,9 @@ function MarkdownEditor({ title, getUrl, putUrl, placeholder }: {
           // A file that could not be read is not "missing": no invitation to write it.
           placeholder={read === 'ready' ? placeholder : undefined}
           spellCheck={false}
-          /* code-font: markdown source editor */ className="min-h-[160px] resize-y border-0 bg-background px-4 py-3 font-mono text-[12.5px] leading-relaxed outline-none placeholder:text-muted-foreground/50 [@media_(pointer:coarse)]:text-[16px]"
+          /* code-font: markdown source editor */ className="min-h-[160px] resize-y border-0 bg-field-page px-4 py-3 font-mono text-[12.5px] leading-relaxed outline-none placeholder:text-muted-foreground/50 [@media_(pointer:coarse)]:text-[16px]"
         />
-        <div className="memory-md min-h-[160px] overflow-auto bg-card/20 px-4 py-3"
+        <div className="memory-md min-h-[160px] overflow-auto bg-panel-card/20 px-4 py-3"
           dangerouslySetInnerHTML={{ __html: mdToSafeHtml(content) }} />
       </div>
     </section>

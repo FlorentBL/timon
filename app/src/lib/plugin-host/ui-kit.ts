@@ -100,10 +100,22 @@ import { useTodoForm } from '@/plugins-client/kanban/todo-form-context';
 import { useJobDialog } from '@/plugins-client/kanban/job-dialog-context';
 import { usePublishDialog } from '@/plugins-client/kanban/publish-dialog-context';
 import { usePullRequestDialog } from '@/plugins-client/kanban/pull-request-dialog-context';
+import { usePipelineEditor } from '@/plugins-client/kanban/pipeline-editor-context';
 import { GitStackProjectPicker, useGitStackProject } from '@/plugins-client/kanban/git-stack-project';
 import { useTodoOpener } from '@/plugins-client/kanban/todo-opener';
 import { useProjectSettings } from '@/components/project-settings-slot';
 import { useProjectSignal } from '@/components/project-signal/project-signal';
+import { useMarketplaceCard, useMarketplacePage } from '@/components/marketplace/marketplace-context';
+import {
+  usePluginEmptyState, usePluginInstallButton, usePluginRow, usePluginTile,
+} from '@/components/plugins-area/pieces-context';
+import { usePluginBento } from '@/components/plugins-area/bento-context';
+import { usePluginCover } from '@/components/plugins-area/cover-context';
+import { usePluginTypes } from '@/components/plugins-area/head-context';
+import { usePluginPro } from '@/components/plugins-area/pro-context';
+import { useItemPage, useItemRow, useItemTile } from '@/components/plugins-area/items/context';
+import { useSkillHolders, useSkillRecipients } from '@/components/skills/slots-context';
+import { useConnectorAccess } from '@/components/plugins-area/connectors/access-context';
 import { ProjectSignalAction, ProjectSignalLine } from '@/components/project-signal/signal-line';
 import { useWidgetAttention, useWidgetCount, useWidgetInFront, useWidgetMenu } from '@/components/widget-host/widget-self';
 import { onAccountSwitch } from '@/lib/account-change';
@@ -248,6 +260,27 @@ export const UI_KIT = {
   // A project's state line (client API 24, `project.signal`): the project, card or panel,
   // whether it sleeps, and `report` for the problems it sees; the line and its gestures.
   useProjectSignal, ProjectSignalLine, ProjectSignalAction,
+  // The plugin catalog (client API 38): a card of the Discover tab and of a publisher's page
+  // (`marketplace.card`), and a plugin's page (`marketplace.page`, `marketplace.plugin.section`).
+  // The occupant paints; the reads and the Install, Update and Revert gestures stay the host's.
+  useMarketplaceCard, useMarketplacePage,
+  // The pieces the screens of the Plugins area share (client API 38): `plugins.tile`,
+  // `plugins.row`, `plugins.install` and `plugins.empty`.
+  usePluginTile, usePluginRow, usePluginInstallButton, usePluginEmptyState,
+  // The bento at the head of Discover (client API 38): `plugins.bento`.
+  usePluginBento,
+  // The banner at the head of a plugin's, connector's or skill's page (client API 38): `plugins.cover`.
+  usePluginCover,
+  // The type chips at the head of the Plugins area (client API 38): `plugins.types`.
+  usePluginTypes,
+  // The call to Timon Pro (client API 38): `plugins.pro`.
+  usePluginPro,
+  // The card connectors and skills share (client API 38): `items.tile`, `items.row` and `items.page`.
+  useItemTile, useItemRow, useItemPage,
+  // The pieces several skill screens share (client API 38): `skills.recipients` and `skills.holders`.
+  useSkillRecipients, useSkillHolders,
+  // "Who can use it?" of an MCP server (client API 38): `connectors.access`.
+  useConnectorAccess,
   // What a widget hands its tab in a stack (client API 19): a count, a dot while something waits
   // for the person, its header actions moved to the widget's menu, and whether it is in view.
   useWidgetCount, useWidgetAttention, useWidgetMenu, useWidgetInFront,
@@ -270,6 +303,10 @@ export const UI_KIT = {
   // page read through the daemon, `refresh`, the placed gestures and `run`, the check log and
   // the diff; the occupant draws the window, the reads and the gestures stay the host's.
   usePullRequestDialog,
+  // The Kanban pipelines editor (client API 37, `kanban.pipeline.editor`): the pipelines the
+  // account sees, the selected one and its selected step, the agents of the project in
+  // context; the occupant paints, the reads and the selection stay the page's.
+  usePipelineEditor,
   // The page of one provider (client API 16, `settings.provider.section`): the provider on
   // screen, its status, `refresh` and `back`; the frame the product's sections use, and
   // its row (a title and a status at the left, one action and a "…" menu at the right).

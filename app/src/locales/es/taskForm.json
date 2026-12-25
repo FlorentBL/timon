@@ -96,7 +96,7 @@
     },
     "permission": "Permiso",
     "permissionModes": {
-      "default": "Heredado del agente",
+      "default": "Rol del proyecto o agente",
       "acceptEdits": "acceptEdits",
       "plan": "plan",
       "bypassPermissions": "bypassPermissions"

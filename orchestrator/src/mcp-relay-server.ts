@@ -45,6 +45,7 @@ import { dbApi } from './db.js';
 import { applyMissionMcpServers } from './mission-mcp-servers.js';
 import { agentConfig } from './paths.js';
 import { isConversionSource } from './users/conversion-mission.js';
+import { readOnlySource } from './read-only-mission.js';
 import { isLoopbackPeer, proxyHeaderOf } from './http-peer.js';
 import {
   isBridgedStdioMcp, isGoogleMcpServer, mcpPluginRoute, mcpRelayServerForRoute, mcpRelayUpstream,
@@ -142,17 +143,17 @@ const DEFAULT_DEPS: McpRelayDeps = {
 export function missionHasServer(missionId: string, agent: string, serverId: string): boolean {
   const mission = dbApi.getMission(missionId);
   if (!mission || mission.agent_name !== agent) return false;
-  if (isConversionSource(mission.source_meta)) return false;
+  if (isConversionSource(mission.source_meta) || readOnlySource(mission.source_meta)) return false;
   if (!existsSync(agentConfig(canonicalAgentName(agent)))) return false;
-  let own: string[] | undefined;
+  let cfg: ReturnType<typeof loadConfig>;
   try {
-    own = loadConfig(agent).mcp_servers;
+    cfg = loadConfig(agent);
   } catch {
     return false;
   }
   // A Google account's server is granted to an agent by a person, on the agent itself.
-  if (isGoogleMcpServer(serverId) && !(own ?? []).includes(serverId)) return false;
-  const servers: { mcp_servers?: string[] } = { mcp_servers: own };
+  if (isGoogleMcpServer(serverId) && !(cfg.mcp_servers ?? []).includes(serverId)) return false;
+  const servers = { mcp_servers: cfg.mcp_servers, excluded_mcp_servers: cfg.excluded_mcp_servers };
   applyMissionMcpServers(servers, mission);
   return Array.isArray(servers.mcp_servers) && servers.mcp_servers.includes(serverId);
 }
@@ -230,7 +231,7 @@ function notConnectedFor(res: ServerResponse, method: string, rpcId: string | nu
     id: rpcId,
     error: {
       code: -32001,
-      message: detail?.refusal ?? `MCP server ${serverId} is not connected, or refused its credentials: check it on Timon's MCP servers page.`,
+      message: detail?.refusal ?? `MCP server ${serverId} is not connected, or refused its credentials: check it in Timon, under Marketplace → MCP connectors.`,
       data: { reason: detail?.reason ?? 'upstream_unavailable' },
     },
   }));
