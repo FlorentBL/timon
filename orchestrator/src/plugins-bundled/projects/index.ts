@@ -11,6 +11,7 @@ import { registerRoutes } from './routes.js';
 import { registerProjectExtraDirsRoutes } from './extra-dirs-routes.js';
 import { registerProjectCardTimeoutRoutes } from './card-timeout-routes.js';
 import { registerProjectUsageRoutes } from './usage-routes.js';
+import { registerProjectBudgetRoutes } from './budget-routes.js';
 import { bus } from '../../bus.js';
 import { dbApi } from '../../db.js';
 import { loadConfig } from '../../agent-config.js';
@@ -39,6 +40,7 @@ export function apply(ctx: Context): void {
   registerProjectExtraDirsRoutes(ctx.http.router());
   registerProjectCardTimeoutRoutes(ctx.http.router());
   registerProjectUsageRoutes(ctx.http.router());
+  registerProjectBudgetRoutes(ctx.http.router());
 
   ctx.provide('@timon/projects', {});
 

@@ -1701,6 +1701,7 @@
       "holdGlobalCap": "Waiting to start: {current}/{max} missions running",
       "holdMaxParallel": "Waiting to start: {current}/{max} tasks running",
       "holdDisk": "Waiting to start: disk almost full",
+      "holdBudget": "Waiting to start: project token budget reached ({current}/{max})",
       "holdOther": "Waiting to start",
       "holdSince": "for {age}"
     }

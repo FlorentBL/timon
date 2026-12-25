@@ -1692,6 +1692,8 @@ The delay before an autonomous mission's Allow / Deny card is refused comes from
 
 Timon holds back new tasks while the machine is busy: the one-minute load is above the threshold (`TIMON_LOAD_THRESHOLD` per core, 0.9 by default), the live-mission cap (`TIMON_MAX_LIVE_MISSIONS`) or the parallel-task cap (`TIMON_MAX_PARALLEL`) is reached, or the disk is almost full. A pending task that is ready to run says so on its card: **Waiting to start: machine load 9.9 > 5.4 for 7 min**, **Waiting to start: 4/4 missions running**, **Waiting to start: 8/8 tasks running** or **Waiting to start: disk almost full**. The line goes as soon as the task starts. A task that still waits for one of its dependencies does not show it: it waits for that task, not for the machine.
 
+A project that reached its [token budget](projects.md#token-budget) holds its ready tasks the same way: **Waiting to start: project token budget reached**, with the tokens used and the budget. Its `dispatch_wait` code is `project_budget_reached`.
+
 `timon task get TASK_ID` reports the same hold: a `dispatch_wait` field in its JSON (`code`, `reason`, `since`, and the figures: `load1` and `threshold`, or `current` and `max`), and one line on stderr. `timon task list` carries the field on every held task, and agents read it with `kanban_get` and `kanban_list`. `timon health` prints the load threshold next to the current load, and a `dispatch` line while the whole queue is held, with its reason and since when; `timon health --json` returns them as `loadThreshold` and `dispatchHold`.
 
 ## Detach a task's worktree

@@ -305,6 +305,9 @@ Projects (agent roles per project):
   timon project usage <slug> [--since 7d] [--json]
                                              tokens the project's missions consumed over the period, per
                                              backend and account (input, output, cache apart); default 7d
+  timon project set-budget <slug> [--tokens N --period day|week | --remove]
+                                             optional token budget (input + output) over a rolling day or
+                                             week; at the ceiling no new task mission starts for the project
   timon project create <slug> [--name TEXT] [--cwd PATH] [--workspace NAME] [--create-workspace]
                        [--color #RRGGBB] [--icon TEXT] [--speech TEXT] [--kind TEXT] [--status TEXT]
                                              registers a project; the cwd must already exist on the host
@@ -1174,7 +1177,7 @@ usage: timon workspace list [--json]
 ### timon project …
 
 ```text
-usage: timon project <list|roles|set-role|get-integration|set-integration|card-timeout|usage|create|update|demo> …
+usage: timon project <list|roles|set-role|get-integration|set-integration|card-timeout|usage|set-budget|create|update|demo> …
 ```
 
 ### timon msg send to_agent payload...

@@ -14,7 +14,7 @@
  */
 import type { TaskRow } from './db.js';
 
-export type DispatchWaitCode = 'load' | 'global_cap' | 'max_parallel' | 'disk';
+export type DispatchWaitCode = 'load' | 'global_cap' | 'max_parallel' | 'disk' | 'project_budget_reached';
 
 /** What a tick held a task for, before the store dates it. */
 export type DispatchHold = {
@@ -24,7 +24,8 @@ export type DispatchHold = {
   /** `load`: one-minute load average and the threshold it is above. */
   load1?: number;
   threshold?: number;
-  /** `global_cap`: live missions and their cap; `max_parallel`: running tasks and theirs. */
+  /** `global_cap`: live missions and their cap; `max_parallel`: running tasks and theirs;
+   *  `project_budget_reached`: tokens consumed over the window and the budget. */
   current?: number;
   max?: number;
 };
@@ -52,6 +53,13 @@ export function setDispatchWaitInterval(intervalMs: number): void {
 export class DispatchWaitTick {
   private readonly held = new Map<string, DispatchHold>();
   private hold: DispatchHold | null = null;
+  private readonly pinned = new Map<string, DispatchHold>();
+
+  /** A reason of the task's own (its project's budget): it outlasts any hold on
+   *  the queue, which would free before it does. */
+  pin(hold: DispatchHold, taskIds: Iterable<string>): void {
+    for (const id of taskIds) this.pinned.set(id, hold);
+  }
 
   /** The whole queue is held (load, caps, disk): the health route says so too. */
   holdAll(hold: DispatchHold, taskIds: Iterable<string>): void {
@@ -66,7 +74,7 @@ export class DispatchWaitTick {
 
   publish(now = Date.now()): void {
     const next = new Map<string, DispatchWait>();
-    for (const [id, hold] of this.held) {
+    for (const [id, hold] of new Map([...this.held, ...this.pinned])) {
       const prev = waits.get(id);
       next.set(id, { ...hold, since: prev && prev.code === hold.code ? prev.since : now, checked_at: now });
     }

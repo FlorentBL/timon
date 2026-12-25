@@ -79,7 +79,7 @@ export function pendingPermissionLine(p: PendingPermission, now: number): { labe
 
 /** Why the dispatcher holds a ready task, as the daemon sends it (#195). */
 export type DispatchWait = {
-  code: 'load' | 'global_cap' | 'max_parallel' | 'disk' | (string & {});
+  code: 'load' | 'global_cap' | 'max_parallel' | 'disk' | 'project_budget_reached' | (string & {});
   /** English sentence of the daemon journal: a fallback, never shown as is. */
   reason: string;
   load1?: number;
@@ -105,7 +105,9 @@ export function dispatchWaitLine(w: DispatchWait, now: number): { label: string;
         ? t('kanbanPage.card.holdMaxParallel', { current: count(w.current), max: count(w.max) })
         : w.code === 'disk'
           ? t('kanbanPage.card.holdDisk')
-          : t('kanbanPage.card.holdOther');
+          : w.code === 'project_budget_reached'
+            ? t('kanbanPage.card.holdBudget', { current: formatNumber(w.current ?? 0), max: formatNumber(w.max ?? 0) })
+            : t('kanbanPage.card.holdOther');
   const since = t('kanbanPage.card.holdSince', { age: formatWait(now - w.since).replace(/ /g, '\u00a0') });
   return { label, since, title: `${label} · ${since}` };
 }

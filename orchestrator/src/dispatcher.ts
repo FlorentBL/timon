@@ -88,6 +88,7 @@ import { resultFailureText } from './turn-retry.js';
 import { seriesLlmChoice } from './series-service.js';
 import { storedPreambleMode } from './preamble-mode.js';
 import { DispatchWaitTick, clearDispatchWait, setDispatchWaitInterval, type DispatchHold } from './dispatch-wait.js';
+import { sweepProjectBudgets } from './project-budget.js';
 
 export { inheritedBase, inheritedIntegration, plannedLanding, projectLanding, type ProjectLanding } from './task-landing.js';
 
@@ -2070,6 +2071,33 @@ function readyIds(candidates: readonly TaskRow[]): string[] {
   return candidates.filter((t) => !isMirrorTask(t) && taskDepsGate(t).ok).map((t) => t.id);
 }
 
+/**
+ * The projects at their token budget (`project-budget.ts`), their ready tasks
+ * given that reason. Also raises the 80 % and ceiling warnings, which is why it
+ * runs on every tick, a held queue included.
+ */
+function holdOverBudgetProjects(tick: DispatchWaitTick): ReadonlySet<string> {
+  let reached: ReturnType<typeof sweepProjectBudgets>;
+  try {
+    reached = sweepProjectBudgets();
+  } catch (err) {
+    console.error(`[dispatcher] project budgets not read: ${(err as Error).message}`);
+    return new Set();
+  }
+  if (!reached.size) return new Set();
+  const ready = dbApi.listPendingReady().filter((t) => !holdsForPerson(t));
+  for (const [project, { used, budget }] of reached) {
+    const window = budget.period === 'day' ? '24 hours' : '7 days';
+    tick.pin({
+      code: 'project_budget_reached',
+      reason: `token budget of project ${project} reached (${used}/${budget.tokens} tokens over the last ${window})`,
+      current: used,
+      max: budget.tokens,
+    }, readyIds(ready.filter((t) => t.project === project)));
+  }
+  return new Set(reached.keys());
+}
+
 /** The dispatch pass running, if any, and when it started. */
 let dispatchInFlight: { pass: Promise<void>; startedAt: number } | null = null;
 /** Past this, a pass is taken for stuck and no longer holds the next ones back. */
@@ -2117,6 +2145,7 @@ async function dispatchTick(tick: DispatchWaitTick): Promise<void> {
   } catch (err) {
     console.error(`[dispatcher] requeue of backend-blocked tasks failed: ${(err as Error).message}`);
   }
+  const overBudget = holdOverBudgetProjects(tick);
   // GLOBAL back-pressure (anti-freeze): past the cap of live missions
   // across all sources, or under overheating (loadavg), we dispatch
   // NOTHING this tick — we defer to the next one. Bounds actual
@@ -2249,6 +2278,8 @@ async function dispatchTick(tick: DispatchWaitTick): Promise<void> {
     // A chain whose entry step is a person's starts on its root, which waits
     // for them: no mission, no slot.
     if (openPersonEntry(task)) continue;
+    // The project spent its token budget: nothing new starts for it.
+    if (task.project && overBudget.has(task.project)) continue;
     // Re-check the global cap on every iteration: we may have spawned
     // enough within this same tick to reach it (the live count climbs
     // along the loop).
