@@ -44,6 +44,26 @@ stdin payload to write immediately after spawn, or null. Claude uses
 
 ***
 
+### onFence?
+
+> `optional` **onFence?**: (`fenced`) => `void`
+
+Called once the daemon has applied, or not, Timon's mission fence to this launch, before the
+ program starts: for what a CLI may only be given when something else than its own sandbox limits
+ it. A launch that never calls it (a one-shot) is one without the fence.
+
+#### Parameters
+
+##### fenced
+
+`boolean`
+
+#### Returns
+
+`void`
+
+***
+
 ### structuredOutputTool?
 
 > `optional` **structuredOutputTool?**: `string`

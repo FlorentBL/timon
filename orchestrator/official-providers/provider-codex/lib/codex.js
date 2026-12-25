@@ -390,6 +390,61 @@ export function autoReviewArgs(permissionMode) {
     return permissionMode === 'auto' || permissionMode === 'workspace-write' ? [...AUTO_REVIEW_ARGS] : [];
 }
 
+/** Where the `rm` rule of a fenced launch goes, under the mission's `CODEX_HOME`: Codex reads `rules/*.rules` there. */
+export const CODEX_RM_RULES_FILE = 'rules/timon-rm.rules';
+
+/** The modes whose fenced launch may delete with `-f`: they write the project, and the fence keeps them to it. */
+const RM_RULE_MODES = new Set(['default', 'acceptEdits', 'dontAsk']);
+
+/** Spellings of a recursive forced `rm`, one argument pattern each: Codex matches a rule word by word. */
+const RM_RECURSIVE_FORCE = [
+    [['-rf', '-fr', '-Rf', '-fR']],
+    [['-r', '-R', '--recursive'], ['-f', '--force']],
+    [['-f', '--force'], ['-r', '-R', '--recursive']],
+];
+
+/** Whether one of the agent's refusals takes `rm`, or the shell it runs in, away. */
+function refusesRm(disallowedTools) {
+    return (disallowedTools ?? []).some((entry) => {
+        const rule = /^(?:bash|powershell|shell)(?:\(([\s\S]*)\))?$/i.exec(String(entry).trim());
+        if (!rule)
+            return false;
+        const spec = rule[1]?.trim();
+        return !spec || spec === '*' || spec === ':*' || /\brm\b/.test(spec);
+    });
+}
+
+/**
+ * The execpolicy rules that let a mission run `rm -f` and `rm -rf`, or null when it must not.
+ *
+ * `codex exec` takes any forced `rm` for dangerous and asks for an approval nobody can give;
+ * `approval_policy = never` forbids it instead (codex-cli 0.174 to 0.179, #659). Only a rule is read
+ * before that check. But an `allow` rule also runs the command OUTSIDE Codex's own sandbox (measured
+ * on 0.179.0: it deleted a file outside every writable root), so these rules are only ever written
+ * for a launch Timon's fence wraps (`SpawnResult.onFence`), which then is what limits the deletion.
+ *
+ * Not in `plan`, not in `bypassPermissions` (its fence keeps only Timon's own files), not when the
+ * agent refuses `rm`. The product's refused `rm` lines (`rm -rf /`, `rm -rf ~`) stay forbidden, the
+ * strictest decision winning, as does any forbidding rule of the machine or the project.
+ *
+ * @param {{ permissionMode?: string, disallowedTools?: readonly string[], denyCommands?: readonly string[] }} launch
+ * @returns {string | null}
+ */
+export function fencedRmRules({ permissionMode, disallowedTools, denyCommands }) {
+    if (!RM_RULE_MODES.has(permissionMode) || refusesRm(disallowedTools))
+        return null;
+    // A target written with `*` or `$HOME` is not a word a rule can match.
+    const targets = (denyCommands ?? [])
+        .map((command) => /^rm -rf ([^\s*$]+)$/.exec(command)?.[1])
+        .filter(Boolean);
+    const rule = (pattern, decision) => `prefix_rule(pattern = ${JSON.stringify(pattern)}, decision = ${toml(decision)})`;
+    return [
+        rule(['rm'], 'allow'),
+        ...(targets.length > 0 ? RM_RECURSIVE_FORCE.map((flags) => rule(['rm', ...flags, targets], 'forbidden')) : []),
+        '',
+    ].join('\n');
+}
+
 function combineSystemAndUser(systemPrompt, message) {
     // No --append-system-prompt in codex exec. We prepend the system prompt
     // to the user message under an "# Instructions" header so the model
@@ -576,7 +631,10 @@ export function createCodexProvider(services, log) {
         const generated = scratch.resolve('generated_images');
         mkdirSync(generated, { recursive: true });
         services.media.allowShow(opts.missionId, generated);
-        return { scratch, authSource };
+        // The `rm` rule of an earlier turn goes: it is only safe under the fence, which the daemon
+        // decides for this launch after the command is built (`onFence`).
+        scratch.remove('rules');
+        return { scratch, authSource, commandPolicy: plan.commandPolicy };
     }
 
     return {
@@ -635,7 +693,7 @@ export function createCodexProvider(services, log) {
                 if (auth.source === 'environment')
                     apiKey = codexApiKey(env);
             }
-            const { scratch, authSource } = await ensureCodexHome(opts, profile, { useAuthFile: !apiKey && !profile.providerConfig, accountAuth });
+            const { scratch, authSource, commandPolicy } = await ensureCodexHome(opts, profile, { useAuthFile: !apiKey && !profile.providerConfig, accountAuth });
             const imagePaths = writeTurnImages(scratch, opts.images);
             remember(opts.missionId, { home: scratch.path, since: Date.now(), authSource, minimalContext: opts.minimalContext });
             await assertCliVersion(profile.cmd, profile.minCliVersion);
@@ -689,7 +747,18 @@ export function createCodexProvider(services, log) {
             // Codex (fresh and resume alike) then sees the image.
             for (const p of imagePaths)
                 args.push('-i', p);
+            const rmRules = opts.readOnlyTools ? null : fencedRmRules({
+                permissionMode: opts.cfg.permission_mode,
+                disallowedTools: opts.cfg.disallowed_tools,
+                denyCommands: commandPolicy?.denyCommands,
+            });
             return {
+                ...(rmRules ? {
+                    onFence: (fenced) => {
+                        if (fenced)
+                            scratch.writeFile(CODEX_RM_RULES_FILE, rmRules);
+                    },
+                } : {}),
                 cmd: profile.cmd,
                 args,
                 cwd: opts.cfg.cwd,

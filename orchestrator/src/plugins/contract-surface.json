@@ -2509,7 +2509,8 @@
         "env?": "Record<string, string> | undefined",
         "cwd?": "string | undefined",
         "initialStdin": "string | null",
-        "structuredOutputTool?": "string | undefined"
+        "structuredOutputTool?": "string | undefined",
+        "onFence?": "((fenced: boolean) => void) | undefined"
       }
     },
     "ProfileRuntime": {

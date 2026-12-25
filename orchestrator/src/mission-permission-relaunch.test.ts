@@ -15,11 +15,15 @@ const WITNESS_CLI = witnessCli(tmpdir());
 
 const { spawnAgent, upsertAgent, sendToAgent, killAgent, isRunning, relaunchBeforeNextMessage } = await import('./agent.js');
 const { dbApi } = await import('./db.js');
+const { missionFenced } = await import('./mission-fence-state.js');
 const { bus } = await import('./bus.js');
 const { registerDialect, registerProfile } = await import('./backends/registry.js');
 
 /** Each launch: the mode it was given and the session it resumed. */
 const launches: Array<{ mode: string | undefined; resume: string | null }> = [];
+
+/** What the daemon told each launch about the fence (`SpawnResult.onFence`). */
+const fenceAnswers: boolean[] = [];
 
 // Answers the first message at once, then one `result` per stdin line.
 const SCRIPT = `
@@ -36,7 +40,7 @@ const dialect: Dialect = {
   sessionResumable: true, sessionStore: 'global', permissionModel: 'mcp-bridge', rateLimitReporting: 'none', hostedConnectors: false,
   async buildSpawn(opts) {
     launches.push({ mode: opts.cfg.permission_mode, resume: opts.resumeSession });
-    return { cmd: WITNESS_CLI, args: ['-e', SCRIPT], cwd: opts.cfg.cwd, initialStdin: null };
+    return { cmd: WITNESS_CLI, args: ['-e', SCRIPT], cwd: opts.cfg.cwd, initialStdin: null, onFence: (fenced) => { fenceAnswers.push(fenced); } };
   },
   writeUserInput(proc, text) { proc.stdin.write(`${text.replace(/\n/g, ' ')}\n`); },
   parseLine(line) { return [JSON.parse(line) as NormalizedEvent]; },
@@ -88,6 +92,8 @@ test('a level changed between two turns relaunches the CLI on its session, once'
   assert.equal(await sendToAgent(missionId, 'same level'), 'delivered');
   await until(() => resultCount(missionId) === 2, 'the second result');
   assert.equal(launches.length, 1);
+  // Told once per launch, and the truth: a provider opens what only the fence limits on this answer.
+  assert.deepEqual(fenceAnswers, [missionFenced(missionId)]);
 
   dbApi.setMissionPermissionModeOverride(missionId, 'plan');
   assert.equal(await sendToAgent(missionId, 'now in plan'), 'delivered');
