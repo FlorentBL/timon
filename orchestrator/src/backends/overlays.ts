@@ -4,7 +4,7 @@ import { z } from 'zod';
 import { dbApi } from '../db.js';
 import { activeProfiles, installedProfiles } from './registry.js';
 import { accountCacheSlugs } from './catalog.js';
-import { externallyManaged, forgetExternalStatus } from './externally-managed.js';
+import { canBeManagedOutside, externallyManaged, forgetExternalStatus } from './externally-managed.js';
 import { forgetProviderSignIn } from './sign-in-state.js';
 import { backendAccountsChanged } from './accounts.js';
 
@@ -39,6 +39,7 @@ export function saveBackendOverlay(id: string, raw: unknown): void {
   if (patch.disabled && active.some((entry) => entry.profile.id === id) && active.length === 1) {
     throw new Error('The last active backend cannot be disabled');
   }
+  if (patch.externallyManaged && !canBeManagedOutside(id)) throw new Error('This provider has no CLI of its own to manage outside Timon');
   const previous = dbApi.listBackendOverlays().find((row) => row.id === id);
   const old = modelPreferences(id);
   const { models: inputModels, removedModels, defaultModel: inputDefault, externallyManaged: managed, ...fields } = patch;

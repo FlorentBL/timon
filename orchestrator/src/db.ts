@@ -7007,7 +7007,7 @@ export const dbApi = {
       .run(id, Number(disabled), Number(managed), Date.now());
   },
 
-  // ── tasks──────────────────────────────────────────────────────────────────
+  // ── tasks ──────────────────────────────────────────────────────────────────
   createTask(
     id: string,
     title: string,

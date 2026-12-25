@@ -102,7 +102,7 @@ export function refreshProviderSignIn(backend: string, explicit = false): Promis
     try {
       await undefined;
       const managed = externallyManaged(key);
-      const status = managed ? await externalAuthStatus(key) : await providerAuthStatus(key, definedEnv(env()));
+      const status = await (managed ? externalAuthStatus : providerAuthStatus)(key, definedEnv(env()));
       if (!status && !managed) return null;
       // A sign-in settled while this check ran: what it read predates it.
       if ((epochs.get(key) ?? 0) !== epoch) return verdicts.get(key)?.signedIn ?? status?.ok ?? null;

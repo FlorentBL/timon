@@ -27,6 +27,8 @@ function fakeCli(name: string, body: string): string {
 const { readFileSync } = require('node:fs');
 const state = readFileSync(${JSON.stringify(answer)}, 'utf8');
 const args = process.argv.slice(2).join(' ');
+// A launcher that refuses to run anything, as \`sudo -n\` does: code 1 whatever it is asked.
+if (state === 'refused') process.exit(1);
 if (args === '--version') { console.log('1.2.3'); process.exit(0); }
 console.error('token sk-secret-of-the-launcher for ${EMAIL}');
 ${body}
@@ -39,11 +41,12 @@ process.exit(70);
 }
 
 const claude = fakeCli('claude', `if (args === 'auth status --json' && (state === 'in' || state === 'out')) {
-  console.log(JSON.stringify({ loggedIn: state === 'in', email: '${EMAIL}' }));
-  process.exit(state === 'in' ? 0 : 1);
+  const signedIn = state === 'in' || (process.env.CLAUDE_CODE_OAUTH_TOKEN === 'saved-in-timon' && !process.env.WITNESS_DAEMON_SECRET);
+  console.log(JSON.stringify({ loggedIn: signedIn, email: '${EMAIL}' }));
+  process.exit(signedIn ? 0 : 1);
 }`);
 const codex = fakeCli('codex', `if (args === 'login status' && (state === 'in' || state === 'out')) process.exit(state === 'in' ? 0 : 1);`);
-const say = (state: 'in' | 'out' | 'broken') => writeFileSync(answer, state);
+const say = (state: 'in' | 'out' | 'broken' | 'refused') => writeFileSync(answer, state);
 say('in');
 
 process.env.TIMON_HOME = HOME;
@@ -55,6 +58,8 @@ process.env.TIMON_CLI_UPDATE_CHECK = '0';
 const { createDaemonAuthMiddleware } = await import('../http/auth.js');
 const { registerRoutes: registerUserRoutes } = await import('../users/routes.js');
 const { registerCustomBackendRoutes } = await import('./custom-routes.js');
+const { registerRoutes: registerCatalogRoutes } = await import('./routes.js');
+const { onBackendsChanged } = await import('../../backends/registry.js');
 const { registerProviderCliRoutes } = await import('./provider-cli-routes.js');
 const { registerProviderOverviewRoutes } = await import('./provider-overview-routes.js');
 const { registerHostSignInRoutes } = await import('./host-sign-in-routes.js');
@@ -84,6 +89,7 @@ app.use(createDaemonAuthMiddleware({ token: DAEMON, required: true }));
 app.use(express.json());
 registerUserRoutes(app, { setupPolicy: 'free' });
 registerCustomBackendRoutes(app);
+registerCatalogRoutes(app);
 registerAccountRoutes(app);
 registerHostSignInRoutes(app);
 registerProviderOverviewRoutes(app, { acpAgents: async () => [] });
@@ -194,6 +200,50 @@ test('no answer is unknown, said as such, never connected', async () => {
   assert.equal(provider.status, 'unknown');
   // A provider that declares no status command has nothing to ask.
   assert.equal(await externalAuthStatus('grok'), null);
+});
+
+test('a launcher that refuses is unknown, not "signed out"', async () => {
+  say('refused');
+  for (const backend of ['claude', 'codex']) assert.equal(await refreshProviderSignIn(backend, true), null, backend);
+});
+
+test('a sign-in token saved in Timon counts, as it does for missions, and nothing else of the daemon goes along', async () => {
+  say('out');
+  setSignInEnv(() => ({ CLAUDE_CODE_OAUTH_TOKEN: 'saved-in-timon', WITNESS_DAEMON_SECRET: 'kept' }));
+  assert.equal(await refreshProviderSignIn('claude', true), true);
+  setSignInEnv(() => ({}));
+  assert.equal(await refreshProviderSignIn('claude', true), false);
+});
+
+type CatalogEntry = { id: string; signInCommand?: string; signInThen?: string; externallyManaged?: boolean };
+async function catalogued(backend: string): Promise<CatalogEntry> {
+  const res = await call('GET', '/api/backends/catalog', { cookie: admin });
+  assert.equal(res.status, 200, res.text);
+  return (res.json.backends as CatalogEntry[]).find((entry) => entry.id === backend)!;
+}
+
+test('the catalogue names no command to sign in such a CLI, and the screens are told when that changes', async () => {
+  const managed = await catalogued('claude');
+  assert.equal(managed.externallyManaged, true);
+  assert.equal(managed.signInCommand, undefined);
+  assert.equal(managed.signInThen, undefined);
+  let announced = 0;
+  const stop = onBackendsChanged(() => { announced += 1; });
+  assert.equal((await manage('claude', { externallyManaged: false })).status, 200);
+  const own = await catalogued('claude');
+  assert.equal(own.externallyManaged, undefined);
+  assert.notEqual(own.signInCommand, undefined);
+  assert.equal((await manage('claude', { externallyManaged: true })).status, 200);
+  stop();
+  assert.ok(announced >= 2);
+});
+
+test('a provider reached with a key has no CLI of its own to hand over', async () => {
+  for (const backend of ['zai', 'kimi', 'ollama-cloud']) {
+    const provider = await providerOf(backend);
+    assert.equal(provider.externallyManaged, null, backend);
+    assert.equal((await manage(backend, { externallyManaged: true })).status, 409, backend);
+  }
 });
 
 test('install, update and every sign-in are refused by the daemon', async () => {

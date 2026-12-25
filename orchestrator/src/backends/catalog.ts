@@ -31,6 +31,7 @@ import { profileBaseUrl, resolveModelReasoning, type DeclaredReasoningControl, t
 import type { ProviderModelCache, UnverifiedSubject } from './provider-declarations.js';
 import { BUILTIN_DECLARATIONS, signInLine } from './builtin-declarations.js';
 import { baseBackendId } from './instance-id.js';
+import { externallyManaged } from './externally-managed.js';
 import { resolveCapabilities } from './capabilities.js';
 import { AUTO_MODE_FALLBACK, PERMISSION_MODES, resolveSupportedPermissionMode, type PermissionMode } from './permission-models.js';
 import { missionFenceApplies } from '../resources.js';
@@ -390,8 +391,15 @@ function currentBackends(): CatalogBackend[] {
     const selected = preferences?.defaultModel === undefined ? fallbackDefault : preferences.defaultModel;
     // A chosen default the account no longer offers falls back on the account's own.
     const defaultModel = [selected, account?.defaultSlug].find(visible) ?? models[0]?.slug ?? null;
-    return { ...b, models, defaultModel, ...fencedModes(b) };
+    return { ...withoutForeignSignIn(b), models, defaultModel, ...fencedModes(b) };
   });
+}
+
+/** A CLI managed outside Timon is not signed in from a terminal of the daemon's account: no command is named. */
+function withoutForeignSignIn(b: CatalogBackend): CatalogBackend {
+  if (!externallyManaged(b.id)) return b;
+  const { signInCommand: _command, signInThen: _then, ...rest } = b;
+  return rest;
 }
 
 /** The modes `b` loses where the fence applies, taken out of its list and named with their reason. */

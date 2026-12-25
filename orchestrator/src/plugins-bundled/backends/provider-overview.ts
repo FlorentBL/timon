@@ -29,7 +29,7 @@ import {
 import { backendCatalog, tryDefaultBackendName, type CatalogBackend } from '../../backends/index.js';
 import { binaryPinStatuses, type BinaryPinStatus } from '../../backends/binary-pins.js';
 import { providerSignedIn } from '../../backends/sign-in-state.js';
-import { externallyManaged } from '../../backends/externally-managed.js';
+import { canBeManagedOutside, externallyManaged } from '../../backends/externally-managed.js';
 import { listBackendAccountsFor } from '../../backends/accounts.js';
 import { LOCAL_BACKEND_ID_RE, listLocalBackends, secretNamesOf } from '../../backends/local-profiles.js';
 import { probeProfileEnv } from '../../backends/credentials.js';
@@ -516,11 +516,7 @@ function overviewOf(group: Group, snap: Snapshot, viewer: DbViewer): ProviderOve
   // A provider that reads a key runs on nothing else: without it, a turn that once worked is no sign-in to show.
   const remembered = signedInOf(group.backendIds);
   const signedIn = secret.required && !secret.present && remembered === true ? null : remembered;
-  // A program on this machine, brought by the product or a plugin: a file of the person's runs on a key, the
-  // ACP catalogue installs its own agents.
-  const managedOutside = (group.origin === 'built-in' || group.origin === 'plugin') && progs.length > 0 && backends.some((backend) => !backend.remote)
-    ? group.backendIds.some((id) => externallyManaged(id))
-    : null;
+  const managedOutside = group.backendIds.some(canBeManagedOutside) ? group.backendIds.some(externallyManaged) : null;
   // A sign-in command typed in a terminal of the daemon's account would sign in the wrong one.
   const signInCommand = managedOutside ? null : card?.signInCommand ?? (first ? snap.catalog.get(first)?.signInCommand : undefined) ?? null;
   const signInThen = managedOutside ? null : card?.signInThen ?? (first ? snap.catalog.get(first)?.signInThen : undefined) ?? null;

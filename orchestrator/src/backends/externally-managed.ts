@@ -24,6 +24,15 @@ export function externallyManaged(backend: string): boolean {
   return dbApi.isBackendExternallyManaged(baseBackendId(backend));
 }
 
+/**
+ * Only a provider with a CLI of its own has one to hand over. One reached with a
+ * key runs through another provider's CLI, which is that provider's to manage.
+ */
+export function canBeManagedOutside(backend: string): boolean {
+  const declared = BUILTIN_DECLARATIONS[baseBackendId(backend)];
+  return !!declared?.binary && !!declared.setupCard;
+}
+
 /** What the last check of each backend answered: only the verdict, nothing the CLI printed. */
 const last = new Map<string, ProviderAuthStatus>();
 
@@ -63,7 +72,10 @@ function run(file: string, args: string[], env: NodeJS.ProcessEnv, timeoutMs: nu
   });
 }
 
-/** The declared JSON field, or the exit code: 0 signed in, 1 not. Anything else says nothing. */
+/**
+ * The declared JSON field, or the exit code: 0 signed in, 1 not. Anything else says nothing.
+ * A code 1 alone is checked further by the caller: a launcher that fails exits 1 too.
+ */
 function verdictOf({ code, stdout }: Run, jsonField: string | undefined): boolean | null {
   if (code !== 0 && code !== 1) return null;
   if (jsonField === undefined) return code === 0;
@@ -79,8 +91,14 @@ function verdictOf({ code, stdout }: Run, jsonField: string | undefined): boolea
  * Asks the configured CLI (the `host.binaries` pin first) with the status command
  * its provider declares. `null`: none is declared, or the CLI gave no answer;
  * never a guess, and never the provider's own reading of the daemon's home.
+ * `env`: what missions run with; only the sign-in variables the provider declares
+ * are taken from it, so that a token saved in Timon counts here as it does there.
  */
-export async function externalAuthStatus(backend: string, timeoutMs = TIMEOUT_MS): Promise<ProviderAuthStatus | null> {
+export async function externalAuthStatus(
+  backend: string,
+  env: Readonly<Record<string, string>> = {},
+  timeoutMs = TIMEOUT_MS,
+): Promise<ProviderAuthStatus | null> {
   const id = baseBackendId(backend);
   const declared = BUILTIN_DECLARATIONS[id];
   const command = declared?.statusCommand;
@@ -94,9 +112,16 @@ export async function externalAuthStatus(backend: string, timeoutMs = TIMEOUT_MS
     try {
       const path = host.resolveBin(name);
       if (path) {
-        const launch = cliLaunch(name, command.args, cliProbeEnv(host.platform), host);
-        // The resolved path, unless an interpreter already carries it in its arguments.
-        signedIn = verdictOf(await run(launch.interpreted ? launch.file : path, launch.args, launch.env, timeoutMs), command.jsonField);
+        const probeEnv = cliProbeEnv(host.platform);
+        for (const key of declared.signInKeys ?? []) if (env[key]) probeEnv[key] = env[key];
+        const ask = (args: readonly string[]): Promise<Run> => {
+          const launch = cliLaunch(name, args, probeEnv, host);
+          // The resolved path, unless an interpreter already carries it in its arguments.
+          return run(launch.interpreted ? launch.file : path, launch.args, launch.env, timeoutMs);
+        };
+        signedIn = verdictOf(await ask(command.args), command.jsonField);
+        // Without a field to read, "not signed in" holds only if the program itself answers.
+        if (signedIn === false && command.jsonField === undefined && (await ask(['--version'])).code !== 0) signedIn = null;
       }
     } catch {
       signedIn = null;
