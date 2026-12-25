@@ -173,7 +173,7 @@ export function QueueRail({ handle, className }: WidgetProps) {
         value={choice}
         aria-label={t('agentsLayout.projectFilter')}
         onChange={(e) => { setChoice(e.target.value); writeQueueRailProject(machineScopedStorage(window.localStorage), e.target.value); }}
-        className="h-8 w-full cursor-pointer appearance-none rounded-lg border border-transparent bg-foreground/[0.06] pl-2.5 pr-8 text-[12px] text-foreground outline-none transition-colors focus:border-primary/60 [@media_(pointer:coarse)]:text-[16px]"
+        className="h-8 w-full cursor-pointer appearance-none rounded-lg border border-transparent bg-field-ink/[0.06] pl-2.5 pr-8 text-[12px] text-foreground outline-none transition-colors focus:border-primary/60 [@media_(pointer:coarse)]:text-[16px]"
       >
         <option value={ALL_FILTER}>{t('agentsLayout.allProjects')}</option>
         {projects.map((p) => <option key={p.slug} value={p.slug}>{p.name || p.slug}</option>)}
@@ -205,7 +205,7 @@ export function QueueRail({ handle, className }: WidgetProps) {
               key={task.id}
               data-task-id={task.id}
               href={chatHref(run.agent, task.mission_id ?? undefined)}
-              className="qr-card group relative block rounded-xl border border-border/60 bg-card/70 px-3 py-2.5 shadow-lg backdrop-blur transition-all hover:border-primary/60 hover:bg-card/90"
+              className="qr-card group relative block rounded-xl border border-border/60 bg-panel-card/70 px-3 py-2.5 shadow-lg backdrop-blur transition-all hover:border-primary/60 hover:bg-card/90"
             >
               <div className="flex min-w-0 items-center gap-2" title={run.title} data-task-runner={run.agent}>
                 {activity === 'thinking' ? (
@@ -260,7 +260,7 @@ export function QueueRail({ handle, className }: WidgetProps) {
               key={task.id}
               data-task-id={task.id}
               href={chatHref(run.agent)}
-              className="qr-card group relative block rounded-xl border border-border/50 bg-card/55 px-3 py-2.5 shadow-md backdrop-blur transition-all hover:border-primary/50 hover:bg-card/85"
+              className="qr-card group relative block rounded-xl border border-border/50 bg-panel-card/55 px-3 py-2.5 shadow-md backdrop-blur transition-all hover:border-primary/50 hover:bg-card/85"
             >
               {/* Comic-style Z's floating away — 3 chars, offset in x/delay
                   so the sequence shows a continuous loop. */}
@@ -290,7 +290,7 @@ export function QueueRail({ handle, className }: WidgetProps) {
       )}
 
       {empty && (
-        <div className="pointer-events-auto rounded-xl bg-card/40 px-3 py-4 text-center backdrop-blur">
+        <div className="pointer-events-auto rounded-xl bg-panel-card/40 px-3 py-4 text-center backdrop-blur">
           <p className="text-[12.5px] font-medium text-foreground/80">
             {t('agentsLayout.emptyTitle')}
           </p>

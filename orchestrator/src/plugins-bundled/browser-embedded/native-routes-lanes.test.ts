@@ -252,6 +252,74 @@ for (const [name, gesture] of [
   });
 }
 
+/** The desktop's refusal of an agent's change while the user drives (`native-browser-driving.ts`). */
+const userDriving = () => new NativeBrowserError(apiError('browser_user_driving', 'The user is driving this tab.'), 409);
+
+test('a refusal because the user drives blocks the mission until it observes again, on its own lane only', async (t) => {
+  const profile = createBrowserProfile({ name: 'Driving', owner_user_id: alice.id });
+  const a = missionOn(profile);
+  const b = missionOn(profile);
+  let driving = true;
+  const sent: string[] = [];
+  intercept = async (_, command) => {
+    if (command.action !== 'navigate' && command.action !== 'evaluate') return;
+    sent.push(`${String(command.action)} ${command.laneId === a.lane ? 'a' : 'b'}`);
+    if (driving && command.laneId === a.lane) throw userDriving();
+  };
+  t.after(() => { intercept = undefined; });
+  const go = (auth: { token: string }) => post('mission/command', { action: 'navigate', url: 'https://x.example/' }, auth);
+  const refused = await go(a.auth);
+  assert.equal(refused.status, 409);
+  assert.equal(refused.json.code, 'browser_user_driving');
+  driving = false;
+  for (const action of ['navigate', 'evaluate']) {
+    assert.equal((await post('mission/command', { action }, a.auth)).json.code, 'browser_user_driving', action);
+  }
+  assert.equal((await go(b.auth)).status, 200, 'another mission is not concerned');
+  assert.deepEqual(sent, ['navigate a', 'navigate b'], 'nothing reaches the desktop behind the barrier');
+  assert.equal((await post('mission/command', { action: 'screenshot' }, a.auth)).status, 200);
+  assert.equal((await go(a.auth)).status, 200);
+  await routes.endMission(a.id);
+  await routes.endMission(b.id);
+});
+
+test('the owner\'s input goes ahead of the agent\'s waiting command, on the lane it names and no other', async (t) => {
+  const profile = createBrowserProfile({ name: 'Priority', owner_user_id: alice.id });
+  const a = missionOn(profile);
+  const b = missionOn(profile);
+  await post('mission/command', { action: 'start' }, a.auth);
+  await post('mission/command', { action: 'start' }, b.auth);
+  const started = Promise.withResolvers<void>();
+  const release = Promise.withResolvers<void>();
+  const order: string[] = [];
+  intercept = async (_, command) => {
+    if (command.action === 'navigate') {
+      order.push(String(command.url));
+      if (command.url === 'running') { started.resolve(); await release.promise; }
+    }
+    if (command.action === 'input') order.push(`${String(command.commandActor)} ${String(command.laneId)} ${String(command.tabId)}`);
+  };
+  t.after(() => { release.resolve(); intercept = undefined; });
+  const agent = (url: string) => post('mission/command', { action: 'navigate', url, commandActor: 'human' }, a.auth);
+  const running = agent('running');
+  await started.promise;
+  const waiting = agent('waiting');
+  // Both requests are in the daemon's queue before the user's: it arrived last and still goes first.
+  await new Promise((resolve) => setTimeout(resolve, 50));
+  const user = post(`${profile.id}/command`,
+    { action: 'input', event: { type: 'click' }, tabId: 'seen-tab', laneId: a.lane, clientId: 'priority-owner' }, 'user');
+  await new Promise((resolve) => setTimeout(resolve, 50));
+  release.resolve();
+  for (const reply of await Promise.all([running, waiting, user])) assert.equal(reply.status, 200);
+  assert.deepEqual(order, ['running', `human ${a.lane} seen-tab`, 'waiting']);
+  assert.ok(calls.filter((call) => call.command.action === 'input' && call.id === profile.id)
+    .every((call) => call.command.laneId === a.lane), 'B\'s lane never receives it');
+  assert.ok(calls.filter((call) => call.command.action === 'navigate' && call.id === profile.id)
+    .every((call) => call.command.commandActor === 'agent'), 'a mission cannot call itself the user');
+  await routes.endMission(a.id);
+  await routes.endMission(b.id);
+});
+
 test('click timing requires opt-in and a valid header, never a body field', async (t) => {
   const previous = process.env.TIMON_BROWSER_CLICK_TIMING;
   t.after(() => {

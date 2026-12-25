@@ -74,6 +74,12 @@ function parseNativeProvider(text: string): NativeProvider | null {
 function providerRefusal(code: unknown): ApiErrorBody | null {
   if (code === 'browser_result_unknown') return browserResultUnknown();
   if (code === 'browser_command_timeout') return browserCommandTimeout();
+  if (code === 'browser_user_driving') {
+    return apiError('browser_user_driving', 'The user is driving this tab, or used it since you last looked. Take a new snapshot or screenshot and continue from what you see; never repeat your last action blindly. If it is refused again, wait a few seconds.');
+  }
+  if (code === 'browser_tab_changed') {
+    return apiError('browser_tab_changed', 'The active tab changed before this input arrived. Check the tab shown, then try again.');
+  }
   if (code === 'browser_signin_needs_screen') {
     return apiError('browser_signin_needs_screen', 'Signing in with Chrome opens a Chrome window, and this browser runs on a machine with no screen. Sign in to the site directly in the built-in browser.');
   }

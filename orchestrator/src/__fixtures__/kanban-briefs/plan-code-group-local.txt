@@ -1,0 +1,4 @@
+timon task create --type code --pipeline code-group --group-id <GROUP> --base feat/exporter --project briefs --title 'Exporter core' --description '<part brief>'
+timon task create --type code --pipeline code-group --group-id <GROUP> --plan-group front --base feat/exporter --project briefs --title 'Exporter UI' --description '<part brief>'
+timon task create --type merge --group-id <GROUP> --base feat/exporter --project briefs --deps <IDS of the code tasks> --title 'Grouped merge — <chantier>' --description '<consolidation>'
+timon task create --type merge --landing local --group-id <GROUP> --base feat/exporter --project briefs --deps <ID of the grouped merge> --title 'Merge into main — CSV exporter' --description '<what the job carries>'

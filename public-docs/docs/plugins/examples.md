@@ -3,7 +3,7 @@ title: Example cookbook
 sidebar_position: 18
 ---
 
-53 supplied packages demonstrate the public contract. Commentary is written for this guide; code excerpts are copied verbatim from the named files. Some original strings are French. Regenerate excerpts with `node scripts/gen-examples.mjs`.
+57 supplied packages demonstrate the public contract. Commentary is written for this guide; code excerpts are copied verbatim from the named files. Some original strings are French. Regenerate excerpts with `node scripts/gen-examples.mjs`.
 
 The packages are in the [`examples`](https://github.com/ai-timon/timon/tree/main/examples) folder of the public repository, [github.com/ai-timon/timon](https://github.com/ai-timon/timon). They are unsigned: turn on developer mode first, as [Testing](testing.md) explains; Free is enough. Read a package before you install it, as you would any third-party code.
 
@@ -467,6 +467,7 @@ From `examples/plugin-team/package.json`, line 1:
   "timon": {
     "id": "example-team",
     "apiVersion": 21,
+    "categories": ["agents"],
     "kind": "team",
     "label": "Writing team",
     "description": "An editor, a writer and a proofreader who turn a brief into a finished article.",
@@ -541,6 +542,7 @@ From `examples/plugin-provider-pack/package.json`, line 1:
   "timon": {
     "id": "provider-pack-example",
     "apiVersion": 2,
+    "categories": ["ai"],
     "kind": "provider",
     "label": "Example provider pack",
     "description": "A declarative provider on the Codex provider's OpenAI Responses path.",
@@ -611,6 +613,7 @@ From `examples/plugin-provider-openrouter/package.json`, line 1:
   "timon": {
     "id": "provider-openrouter-example",
     "apiVersion": 2,
+    "categories": ["ai"],
     "kind": "provider",
     "label": "OpenRouter",
     "description": "OpenRouter through its OpenAI Responses endpoint, with its live model list.",
@@ -1084,7 +1087,7 @@ export function apply(ctx) {
 
 Source: `examples/plugin-app-card`. Manifest ID: `example-app-card`. Minimum API: **15**.
 
-API 15. One registration in the single apps.card slot replaces every card of the official connectors (Connectors tab of Capabilities) with one compact row per connector, drawing the publisher's logo from its path data. The component reads its app from useAppCard(): the texts already in the user's language, the sign-in type, the links, the state (available, connecting, consent, connected, blocked), and two actions, connect and disconnect. Timon creates the MCP server on the reviewed address, opens the publisher's sign-in page and keeps a key in the vault; the card never calls the daemon and never chooses an address. An app that needs a key gets a masked field, whose value goes to connect(key). Remove the plugin and Timon's own cards come back.
+API 15. One registration in the single apps.card slot replaces every card of the official connectors (MCP connectors in Marketplace) with one compact row per connector, drawing the publisher's logo from its path data. The component reads its app from useAppCard(): the texts already in the user's language, the sign-in type, the links, the state (available, connecting, consent, connected, blocked), and two actions, connect and disconnect. Timon creates the MCP server on the reviewed address, opens the publisher's sign-in page and keeps a key in the vault; the card never calls the daemon and never chooses an address. An app that needs a key gets a masked field, whose value goes to connect(key). Remove the plugin and Timon's own cards come back.
 
 Permissions: none. Read the [related guide](slots.md).
 
@@ -1137,6 +1140,111 @@ function CompactAppCard() {
 export function apply(ctx) {
   return ctx.slots.register({ slot: 'apps.card' }, CompactAppCard)
 }
+```
+
+## Redraw the catalog's cards {#marketplace-card}
+
+Source: `examples/plugin-marketplace-card`. Manifest ID: `example-marketplace-card`. Minimum API: **38**.
+
+API 38. One registration in the single marketplace.card slot replaces every card of a publisher's page with one compact row per plugin; a second one in the list slot marketplace.plugin.section adds an at-a-glance section to every plugin page. The card reads useMarketplaceCard(): the catalog entry (title, summary, publisher, trust level, latest version, refusal), its state on this machine (available, installed, update, refused), open(), which shows the plugin's page, and install(), null when the person may not install or nothing is to install. The section reads useMarketplacePage(): the plugin on screen, its versions, its state and the update and revert gestures. Timon opens the consent sheet and makes every call: the card never calls the daemon and never loads the plugin's remote icon. Remove the plugin and Timon's own cards come back.
+
+Permissions: none. Read the [related guide](slots.md).
+
+`timon plugin add ./examples/plugin-marketplace-card` installs this package on the target instance.
+
+From `examples/plugin-marketplace-card/lib/client.js`, line 42 (excerpt):
+
+```js
+function CompactCatalogCard() {
+  const host = useMarketplaceCard()
+  if (!host) return null
+  const { card, state } = host
+  const status = state === 'update' && card.update
+    ? t('update', { version: card.update.version })
+    : state === 'installed' ? t('installed') : state === 'refused' ? (card.blockedReason ?? t('refused')) : card.version
+  return React.createElement('div', {
+    'data-marketplace-card': card.id,
+    className: 'flex items-center gap-3 rounded-lg bg-card px-3 py-2',
+  },
+    React.createElement('button', {
+      type: 'button',
+      onClick: host.open,
+      className: 'flex min-w-0 flex-1 flex-col text-left',
+    },
+      React.createElement('span', { className: 'truncate text-sm font-medium' }, card.label),
+      React.createElement('span', {
+        className: state === 'refused' && card.revoked ? 'truncate text-xs text-destructive' : 'truncate text-xs text-muted-foreground',
+      }, status)),
+    host.install && React.createElement(Button, {
+      type: 'button',
+      size: 'sm',
+      variant: 'ghost',
+      disabled: host.installing,
+      onClick: host.install,
+      'aria-label': t('install', { name: card.label }),
+      title: t('install', { name: card.label }),
+      'data-marketplace-card-action': 'install',
+    }, '↓'))
+}
+
+/**
+ * A block of a plugin's page (`marketplace.plugin.section`, a list): it reads
+ * the page with `useMarketplacePage()`, as the page itself does. Nothing is
+ * painted before the page is read.
+ */
+function AtAGlance() {
+  const page = useMarketplacePage()
+  if (!page || !page.plugin) return null
+  const permissions = page.entry ? page.entry.permissions : page.plugin.permissions
+  return React.createElement('section', { 'data-marketplace-section': 'at-a-glance', className: 'flex flex-col gap-2' },
+    React.createElement('h2', { className: 'm-0 text-xs font-medium text-muted-foreground' }, t('title')),
+    React.createElement('p', { className: 'm-0 rounded-xl bg-card px-4 py-3 text-sm' }, t('asks', { count: permissions.length })))
+}
+
+export function apply(ctx) {
+  const disposers = [
+    ctx.slots.register({ slot: 'marketplace.card' }, CompactCatalogCard),
+    ctx.slots.register({ slot: 'marketplace.plugin.section', key: 'at-a-glance' }, AtAGlance),
+  ]
+  return () => { for (const dispose of disposers) dispose() }
+}
+```
+
+## Redraw the pieces of the Marketplace page {#gallery-pieces}
+
+Source: `examples/plugin-gallery-pieces`. Manifest ID: `example-gallery-pieces`. Minimum API: **38**.
+
+API 38. Single slots replace the pieces every view of the Marketplace page shares, all at once: plugins.tile, plugins.cover, plugins.row, plugins.install, plugins.empty, plugins.bento, plugins.types and plugins.pro for plugins (the tile, the banner of a page, the list row, the Install button, the empty state, the cards at the head of Discover, the type filters and the call to Timon Pro), items.tile, items.row and items.page for the card connectors and skills share, and skills.holders and skills.recipients for the agents of a skill. Each component reads its value with its hook (usePluginTile, usePluginCover, usePluginRow, usePluginInstallButton, usePluginEmptyState, usePluginBento, usePluginTypes, usePluginPro, useItemTile, useItemRow, useItemPage, useSkillHolders, useSkillRecipients) and places the nodes Timon drew, the tile and the single action, as given. open() shows the page and run() opens Timon's consent sheet: the pieces never call the daemon, and the rights stay with Timon. Remove the plugin and Timon's own pieces come back.
+
+Permissions: none. Read the [related guide](slots.md).
+
+`timon plugin add ./examples/plugin-gallery-pieces` installs this package on the target instance.
+
+From `examples/plugin-gallery-pieces/lib/client.js`, line 66 (excerpt):
+
+```js
+function CardRow() {
+  const row = usePluginRow()
+  if (!row) return null
+  const { plugin } = row
+  return React.createElement('div', {
+    'data-card-row': plugin.id,
+    className: 'flex min-w-0 items-center gap-3 rounded-xl bg-card px-3 py-2',
+  },
+    row.tile,
+    React.createElement('a', {
+      href: row.href,
+      onClick: (event) => { event.preventDefault(); row.open() },
+      className: 'flex min-w-0 flex-1 flex-col',
+    },
+      React.createElement('span', { className: 'truncate text-sm font-medium' }, plugin.name),
+      React.createElement('span', { className: 'truncate text-xs text-muted-foreground' },
+        // A list that mixes types says which one this is: MCP stays written.
+        plugin.refusal ?? [row.kindTag?.label, ...row.meta].filter(Boolean).join(' · '))),
+    row.action)
+}
+
+/** `plugins.install`: `run()` opens Timon's consent sheet; never call the daemon from here. */
 ```
 
 ## Replace the update window {#update-dialog}
@@ -1375,7 +1483,7 @@ export function apply(ctx) {
 
 Source: `examples/plugin-page-toc`. Manifest ID: `example-page-toc`. Minimum API: **15**.
 
-API 15. One registration in the single page.toc slot replaces the table of contents of the long list pages (the Skills and Connectors tabs of Capabilities) with a numbered list, sub-sections numbered under their section. The component reads usePageToc(): the entries in reading order with their level and count, the section in view, and go(id), which scrolls the page; the table never scrolls by itself. Remove the plugin and Timon's own table comes back.
+API 15. One registration in the single page.toc slot replaces the table of contents of the long list pages (the skills and MCP connectors of Marketplace) with a numbered list, sub-sections numbered under their section. The component reads usePageToc(): the entries in reading order with their level and count, the section in view, and go(id), which scrolls the page; the table never scrolls by itself. Remove the plugin and Timon's own table comes back.
 
 Permissions: none. Read the [related guide](slots.md).
 
@@ -1458,7 +1566,7 @@ Permissions: none. Read the [related guide](mascot-pack.md).
 
 `timon plugin add ./examples/plugin-mascot-pack` installs this package on the target instance.
 
-From `examples/plugin-mascot-pack/package.json`, line 21 (excerpt):
+From `examples/plugin-mascot-pack/package.json`, line 22 (excerpt):
 
 ```json
 "mascot": {
@@ -2051,6 +2159,135 @@ function CompactPullRequest() {
 /** @param {import('@timon-ai/sdk').ClientContext} ctx */
 export function apply(ctx) {
   return ctx.slots.register({ slot: 'kanban.pull.dialog' }, CompactPullRequest)
+}
+```
+
+## Replace the Kanban pipelines editor {#pipeline-editor}
+
+Source: `examples/plugin-pipeline-editor`. Manifest ID: `example-pipeline-editor`. Minimum API: **37**.
+
+API 37. One registration in the single kanban.pipeline.editor slot replaces the body of the /kanban/pipelines page. This template draws a plain editor: the pipelines in a list, the selected one's steps one line each, and for a pipeline of the account its name and each step's instructions to change, then save or discard; a built-in offers Duplicate to edit. The component reads usePipelineEditor(): the pipelines, the selection, readOnly and canEdit, one draft per pipeline through edit(), save(), discard(), duplicate(), remove(), and what a refused save left: issues on their step and field, conflict when the pipeline changed elsewhere. The plugin holds no access to the daemon: Timon reads and writes the pipelines. Remove the plugin and Timon's own editor comes back.
+
+Permissions: none. Read the [related guide](slots.md).
+
+`timon plugin add ./examples/plugin-pipeline-editor` installs this package on the target instance.
+
+From `examples/plugin-pipeline-editor/lib/client.js`, line 52 (excerpt):
+
+```js
+function PlainPipelineEditor() {
+  const host = usePipelineEditor()
+  if (!host) return null
+  if (host.error) return React.createElement('p', { role: 'alert', className: 'p-4 text-sm text-destructive' }, host.error)
+  const pipeline = host.selected
+  const editable = !host.readOnly && pipeline !== null
+  // The closures only run from the selected pipeline's form, but the type
+  // check cannot carry the null test into them: they test it again.
+  const setInstructions = (id, instructions) => {
+    if (pipeline === null) return
+    host.edit({
+      name: pipeline.name,
+      steps: pipeline.steps.map((s) => (s.id === id ? { ...s, instructions } : s)),
+    })
+  }
+  // A refused save's issues, on their step: by id, else by the index of the steps sent.
+  const issuesOf = (id) => host.issues.filter((i) => i.path[0] === 'steps' && (i.step ?? pipeline?.steps[i.path[1]]?.id) === id)
+
+  return React.createElement('div', { 'data-example-pipelines': '', className: 'flex min-h-0 flex-1 gap-4 overflow-auto p-4' },
+    React.createElement('ul', { className: 'flex w-56 flex-none flex-col gap-1' }, host.pipelines.map((p) => React.createElement('li', { key: p.id },
+      React.createElement('button', {
+        type: 'button',
+        'data-example-pick': p.id,
+        onClick: () => host.select(p.id),
+        className: cn('w-full rounded-lg px-3 py-2 text-left text-sm', pipeline?.id === p.id ? 'bg-primary/15' : 'hover:bg-muted'),
+      }, p.name, ' ',
+      React.createElement('span', { className: 'text-xs text-muted-foreground' },
+        host.dirtyIds.includes(p.id) ? t('unsaved') : t(p.builtin ? 'builtin' : 'mine')))))),
+    pipeline === null
+      ? React.createElement('p', { className: 'text-sm text-muted-foreground' }, t('loading'))
+      : React.createElement('section', { 'data-example-pipeline': pipeline.id, className: 'flex min-w-0 flex-1 flex-col gap-3' },
+        editable
+          ? React.createElement(Input, {
+            'aria-label': t('name'),
+            'data-example-name': '',
+            value: pipeline.name,
+            onChange: (e) => host.edit({ name: e.target.value, steps: pipeline.steps }),
+          })
+          : React.createElement('h2', { className: 'm-0 text-base font-semibold' }, pipeline.name),
+        !host.canEdit ? React.createElement('p', { className: 'm-0 text-xs text-muted-foreground' }, t('readOnly')) : null,
+        host.conflict ? React.createElement('p', { role: 'alert', className: 'm-0 text-sm' }, t('conflict'), ' ',
+          React.createElement(Button, { type: 'button', size: 'sm', variant: 'ghost', disabled: host.saving, onClick: () => void host.resolveConflict() }, t('reload')),
+          host.writeError ? React.createElement('span', { className: 'block text-xs text-muted-foreground' }, host.writeError) : null)
+          // A refusal that is no conflict (a create whose name is taken): the draft stays, rename and save again.
+          : host.writeError ? React.createElement('p', { role: 'alert', 'data-example-write-error': '', className: 'm-0 text-sm text-destructive' }, host.writeError) : null,
+        React.createElement('ol', { className: 'm-0 flex list-none flex-col gap-2 p-0' }, pipeline.steps.map((step) => React.createElement(React.Fragment, { key: step.id },
+          React.createElement(StepLine, { step, editable, onInstructions: (text) => setInstructions(step.id, text) }),
+          issuesOf(step.id).map((issue, i) => React.createElement('li', { key: i, role: 'alert', 'data-example-issue': step.id, className: 'text-xs text-destructive' }, issue.message))))),
+        React.createElement('div', { className: 'flex gap-2' },
+          host.canEdit && pipeline.builtin
+            ? React.createElement(Button, { type: 'button', size: 'sm', 'data-example-duplicate': '', onClick: () => void host.duplicate(pipeline.id) }, t('duplicate'))
+            : null,
+          editable ? React.createElement(Button, { type: 'button', size: 'sm', variant: 'ghost', disabled: !host.dirty, onClick: host.discard }, t('discard')) : null,
+          editable ? React.createElement(Button, {
+            type: 'button', size: 'sm', 'data-example-save': '', disabled: !host.dirty || host.saving || host.conflict, onClick: () => void host.save(),
+          }, t('save')) : null)))
+}
+
+/** @param {import('@timon-ai/sdk').ClientContext} ctx */
+export function apply(ctx) {
+  return ctx.slots.register({ slot: 'kanban.pipeline.editor' }, PlainPipelineEditor)
+}
+```
+
+## A step of your own in Kanban pipelines {#kanban-step}
+
+Source: `examples/plugin-kanban-step`. Manifest ID: `kanban-step-example`. Minimum API: **37**.
+
+API 37. A behavior plugin that adds a step kind and a proof to Kanban pipelines with `ctx.kanban.pipelines.registerStepKind` and `registerProof` (`kanban-pipelines:extend`). The step runs in the daemon once every part of a job is complete, here a report of the job's parts in the notification center; the proof checks a number it hands over. Both are declared with the closed field vocabulary of the pipelines, so the editor lists the kind in the + after the part stack and draws its settings itself. Both go when the plugin is disabled: a job whose pipeline still names them waits, it never runs a built-in step instead.
+
+Permissions: `kanban-pipelines:extend`, `notify`. Read the [related guide](kanban-pipelines.md).
+
+`timon plugin add ./examples/plugin-kanban-step` installs this package on the target instance.
+
+From `examples/plugin-kanban-step/lib/index.js`, line 23 (excerpt):
+
+```js
+export function apply(ctx) {
+  // 1. A harmless step: a report listing the job's parts.
+  ctx.kanban.pipelines.registerStepKind({
+    id: 'post_summary',
+    label: 'Post a summary',
+    description: 'Reports the parts of the finished job in the notification center.',
+    scope: 'job',
+    configFields: {
+      title: { type: 'text', label: 'Title of the report' },
+      urgent: { type: 'boolean', label: 'Send it as an alert', required: false },
+    },
+    outputFields: {
+      parts: { type: 'number', label: 'Parts reported' },
+    },
+    // A new step of this kind starts with this proof in the editor.
+    proofs: [{ id: 'at_least', field: 'parts' }],
+    async run(step, job) {
+      const title = String(step.config.title)
+      const body = job.parts.map((part) => `- ${part.title}`).join('\n')
+      if (step.config.urgent === true) ctx.notify.alert(title, body)
+      else ctx.notify.report(title, body)
+      return { outcome: 'pass', output: { parts: job.parts.length } }
+    },
+  })
+
+  // 2. A pure, quick proof: the number it reads is at least `min` (1 by default).
+  ctx.kanban.pipelines.registerProof({
+    id: 'at_least',
+    label: 'At least',
+    fieldType: 'number',
+    settingsFields: { min: { type: 'number', label: 'Minimum', required: false } },
+    check(value, settings) {
+      const min = typeof settings.min === 'number' ? settings.min : 1
+      return typeof value === 'number' && value >= min
+    },
+  })
 }
 ```
 

@@ -289,6 +289,40 @@ export function mdToSafeHtml(md: string, options: { copyLinks?: boolean } = {}):
   return sanitizeMarkdownHtml(raw, { copyLinks: options.copyLinks === true });
 }
 
+/** The words of a raw HTML run, without its tags: `&` stays, an entity is a character the author wrote. */
+function htmlWords(html: string): string {
+  return html
+    .replace(/<!--[\s\S]*?(?:-->|$)/g, '')
+    .replace(/<(script|style)\b[\s\S]*?(?:<\/\1\s*>|$)/gi, '')
+    .replace(/<[^>]*>/g, '')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;');
+}
+
+const authorParser = new Marked<string, string>({
+  gfm: true,
+  renderer: {
+    table: renderer.table,
+    image: imageSlot,
+    html: (token: Tokens.HTML | Tokens.Tag) => htmlWords(token.text),
+    code: (token: Tokens.Code) => `<pre><code>${escapeHtml(token.text)}</code></pre>`,
+    link(token: Tokens.Link): string {
+      const text = this.parser.parseInline(token.tokens);
+      // A path or an anchor of the package's own repository leads nowhere from here.
+      return /^(?:https?:\/\/|mailto:)/i.test(token.href.trim()) ? `<a href="${escapeAttr(token.href)}">${text}</a>` : text;
+    },
+  },
+});
+
+/**
+ * The Markdown of a package nobody here has read (README, changelog): its raw
+ * HTML is reduced to its words, its images to their captions, and its links to
+ * web and mail addresses. Sanitized like every other text after that.
+ */
+export function authorMarkdownHtml(md: string): string {
+  return sanitizeMarkdownHtml(authorParser.parse(md, { async: false }), { linksApart: true });
+}
+
 /**
  * Sanitizer settings for rendered markdown. Beyond scripts, the concern is
  * anything that makes the browser fetch on its own: rendered markdown loads

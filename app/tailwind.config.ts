@@ -1,5 +1,10 @@
 import type { Config } from 'tailwindcss';
 import animate from 'tailwindcss-animate';
+import plugin from 'tailwindcss/plugin';
+
+/** A theme token with a fallback, both of them and the opacity overridable. */
+const tintable = (token: string, fallback: string): string =>
+  `hsl(var(${token}, var(${fallback})) / var(${token}-alpha, <alpha-value>))`;
 
 const config: Config = {
   darkMode: 'class',
@@ -60,6 +65,20 @@ const config: Config = {
         },
         // The frame (topbar + rail), borderless: its own colour is its edge.
         chrome: 'hsl(var(--chrome))',
+        // Surfaces a theme may turn opaque (the Timon light theme makes them
+        // white). Unset, each is exactly the tint it replaces: the modifier of
+        // the class still applies (`bg-panel/40` paints muted at 40 %).
+        field: {
+          DEFAULT: tintable('--field', '--muted'),
+          page: tintable('--field', '--background'),
+          ink: tintable('--field', '--foreground'),
+        },
+        panel: {
+          DEFAULT: tintable('--panel', '--muted'),
+          card: tintable('--panel', '--card'),
+        },
+        // The page inside a large window whose sections are panels.
+        sheet: tintable('--sheet', '--card'),
         success: 'hsl(var(--success))',
         warning: 'hsl(var(--warning))',
         info: 'hsl(var(--info))',
@@ -114,7 +133,13 @@ const config: Config = {
       },
     },
   },
-  plugins: [animate],
+  plugins: [
+    animate,
+    // `pane-wide:`: a large screen AND a pane (the nearest container) wide
+    // enough for columns side by side. A page can be a narrow island in a wide
+    // window, which `lg:` alone does not see.
+    plugin(({ addVariant }) => addVariant('pane-wide', '@media (min-width: 1024px) { @container (min-width: 45rem) { & } }')),
+  ],
 };
 
 export default config;

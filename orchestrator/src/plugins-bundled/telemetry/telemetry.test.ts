@@ -216,10 +216,10 @@ test('the catalogue is closed: unknown events, extra properties and free text ar
   assert.equal(validateEvent('browser_action', { kind: 'recording', action: 'Visited https://bank.example' }), null);
   assert.deepEqual(validateEvent('onboarding_step', { step: 'account', action: 'completed' }), { step: 'account', action: 'completed' });
   assert.equal(validateEvent('token_usage', { backend: 'claude', model: 'opus', origin: 'user', input_tokens: -1 }), null);
-  assert.equal(validateGlobals({ surface: 'daemon', app_version: '0.1.6', platform: 'linux', arch: 'x64', event_schema_version: 6, license_tier: 'beta', build: 'source' })?.surface, 'daemon');
-  assert.equal(validateGlobals({ surface: 'daemon', app_version: 'dev build', platform: 'linux', arch: 'x64', event_schema_version: 6, license_tier: 'beta', build: 'source' }), null);
-  assert.equal(validateGlobals({ surface: 'daemon', app_version: '0.1.6', platform: 'linux', arch: 'x64', event_schema_version: 6, license_tier: 'beta' }), null, 'build is required');
-  assert.equal(validateGlobals({ surface: 'daemon', app_version: '0.1.6', platform: 'linux', arch: 'x64', event_schema_version: 6, license_tier: 'beta', build: 'fork' }), null);
+  assert.equal(validateGlobals({ surface: 'daemon', app_version: '0.1.6', platform: 'linux', arch: 'x64', event_schema_version: 7, license_tier: 'beta', build: 'source' })?.surface, 'daemon');
+  assert.equal(validateGlobals({ surface: 'daemon', app_version: 'dev build', platform: 'linux', arch: 'x64', event_schema_version: 7, license_tier: 'beta', build: 'source' }), null);
+  assert.equal(validateGlobals({ surface: 'daemon', app_version: '0.1.6', platform: 'linux', arch: 'x64', event_schema_version: 7, license_tier: 'beta' }), null, 'build is required');
+  assert.equal(validateGlobals({ surface: 'daemon', app_version: '0.1.6', platform: 'linux', arch: 'x64', event_schema_version: 7, license_tier: 'beta', build: 'fork' }), null);
 });
 
 test('names that a person chose map to other', () => {
@@ -310,6 +310,93 @@ test('plugins: the loader\'s list (packages only) says nothing about the bundled
     { action: 'install', plugin: 'third_party', source: 'third_party' },
     { action: 'remove', plugin: 'third_party', source: 'third_party' },
   ]);
+});
+
+const MARKET_KEY = 'timon-marketplace-test';
+/** A gallery entry; `keyId` set = a signed package, `MARKET_KEY` = one the marketplace signed. */
+const galleryEntry = (id: string, version: string, keyId: string | null = MARKET_KEY, source: 'bundled' | 'third-party' = 'third-party') =>
+  ({ id, version, state: 'active', source, builtin: false, signature: keyId ? { hash: 'h', keyId } : null }) as never;
+const isMarketEntry = (p: { signature: { keyId: string } | null }) => p.signature?.keyId === MARKET_KEY;
+
+test('catalog plugins: installed and uninstalled by id and version; an update, a file install and the baseline are not', () => {
+  const out: { name: string; props: Record<string, unknown> }[] = [];
+  const c = new TelemetryCollector({ ...noMission, now: () => 0, fromCatalog: isMarketEntry }, (name, props) => out.push({ name, props }));
+  const kanban = galleryEntry('@timon/kanban', '', null, 'bundled');
+  c.handle({ kind: 'plugins_changed', plugins: [kanban, galleryEntry('already-here', '1.0.0')] });
+  c.handle({ kind: 'plugins_changed', plugins: [kanban, galleryEntry('already-here', '1.0.0'), galleryEntry('weather-card', '1.2.0'), galleryEntry('private-crm', '0.1.0', 'someone-else')] });
+  c.handle({ kind: 'plugins_changed', plugins: [kanban, galleryEntry('already-here', '1.0.0'), galleryEntry('weather-card', '1.3.0'), galleryEntry('private-crm', '0.1.0', 'someone-else')] });
+  c.handle({ kind: 'plugins_changed', plugins: [kanban, galleryEntry('private-crm', '0.1.0', 'someone-else')] });
+  const catalog = out.filter((e) => e.name === 'plugin_installed' || e.name === 'plugin_uninstalled');
+  assert.deepEqual(catalog, [
+    { name: 'plugin_installed', props: { id: 'weather-card', version: '1.2.0' } },
+    { name: 'plugin_uninstalled', props: { id: 'already-here', version: '1.0.0' } },
+    { name: 'plugin_uninstalled', props: { id: 'weather-card', version: '1.3.0' } },
+  ]);
+  assert.ok(!JSON.stringify(out).includes('private-crm'), 'a package the marketplace did not sign never leaves by name');
+});
+
+test('catalog plugins: without the predicate nothing is counted by id', () => {
+  const out: string[] = [];
+  const c = new TelemetryCollector({ ...noMission, now: () => 0 }, (name) => out.push(name));
+  c.handle({ kind: 'plugins_changed', plugins: [] });
+  c.handle({ kind: 'plugins_changed', plugins: [galleryEntry('weather-card', '1.2.0')] });
+  assert.deepEqual(out, ['plugin_action']);
+});
+
+test('catalog plugin events: a strict id and version, nothing else', () => {
+  assert.deepEqual(validateEvent('plugin_installed', { id: 'weather-card', version: '1.2.0-beta.1' }), { id: 'weather-card', version: '1.2.0-beta.1' });
+  assert.equal(validateEvent('plugin_installed', { id: 'Weather Card', version: '1.2.0' }), null);
+  assert.equal(validateEvent('plugin_uninstalled', { id: 'weather-card', version: '1.2.0', installId: 'x' }), null);
+  assert.equal(validateEvent('plugin_uninstalled', { id: 'weather-card' }), null);
+});
+
+test('catalog plugin events leave without the installation id, the account rank or the install age', async () => {
+  const { bus } = await import('../../bus.js');
+  const { sent, fetch } = recorder();
+  const rt = startTelemetry({
+    env: { TIMON_TELEMETRY_CAPTURE_URL: CAPTURE }, packaged: false, home: mkdtempSync(join(tmpdir(), 'timon-telemetry-catalog-')), fetch,
+    preference: { configValue: () => undefined, stored: () => null },
+    collector: { ...noMission, fromCatalog: isMarketEntry as never }, intervalMs: 3_600_000,
+  });
+  try {
+    bus.publish({ kind: 'plugins_changed', plugins: [] });
+    bus.publish({ kind: 'plugins_changed', plugins: [galleryEntry('weather-card', '1.2.0')] });
+    bus.publish({ kind: 'plugins_changed', plugins: [] });
+    await rt.flushNow();
+  } finally {
+    await rt.dispose();
+  }
+  const started = sent.find((s) => s.body.payload.name === 'app_started');
+  assert.ok(started?.body.payload.profileId, 'other events still carry the installation id');
+  const catalog = sent.filter((s) => s.body.payload.name === 'plugin_installed' || s.body.payload.name === 'plugin_uninstalled');
+  assert.deepEqual(catalog.map((s) => s.body.payload.name), ['plugin_installed', 'plugin_uninstalled']);
+  for (const event of catalog) {
+    assert.equal('profileId' in event.body.payload, false);
+    assert.equal(event.body.payload.properties.account_slot, undefined);
+    assert.equal(event.body.payload.properties.install_age, undefined);
+    assert.equal(event.body.payload.properties.id, 'weather-card');
+    assert.equal(event.body.payload.properties.version, '1.2.0');
+    assert.ok(!JSON.stringify(event.body).includes(started!.body.payload.profileId), 'the id is nowhere in the body');
+  }
+});
+
+test('catalog plugin events: nothing leaves while sharing is off', async () => {
+  const { bus } = await import('../../bus.js');
+  const { sent, fetch } = recorder();
+  const rt = startTelemetry({
+    env: { TIMON_TELEMETRY_CAPTURE_URL: CAPTURE }, packaged: false, home: mkdtempSync(join(tmpdir(), 'timon-telemetry-catalog-off-')), fetch,
+    preference: { configValue: () => false, stored: () => null },
+    collector: { ...noMission, fromCatalog: isMarketEntry as never }, intervalMs: 3_600_000,
+  });
+  try {
+    bus.publish({ kind: 'plugins_changed', plugins: [] });
+    bus.publish({ kind: 'plugins_changed', plugins: [galleryEntry('weather-card', '1.2.0')] });
+    bus.publish({ kind: 'plugins_changed', plugins: [] });
+    await rt.flushNow();
+  } finally {
+    await rt.dispose();
+  }
+  assert.equal(sent.length, 0);
 });
 
 test('licence: an activation the bus never announced is seen on the next tick, once', () => {

@@ -1,0 +1,61 @@
+## Fields
+{
+  "title": "doc: merge — Ship the exporter",
+  "agent_name": "briefs.librarian",
+  "type": "doc",
+  "status": "PENDING",
+  "priority": 2,
+  "deps": [
+    "<docMerge>"
+  ],
+  "pipeline": null,
+  "project": "briefs",
+  "base_branch": "main",
+  "integration_mode": null,
+  "base_ref": null,
+  "landing": null,
+  "series_id": "<series>",
+  "group_id": null,
+  "plan_group": null,
+  "iteration": 1,
+  "verification_root_id": null,
+  "worktree_path": null,
+  "branch_name": null,
+  "extra_skills": "[\"timon-task\"]",
+  "silent_return": 0,
+  "parent_task_id": "<docMerge>",
+  "backend_override": null,
+  "model_override": null,
+  "permission_mode_override": null
+}
+
+## Description
+# Post-task documentation — merge — Ship the exporter
+
+**Task**: `<docMerge>` (type `merge`)
+**Title**: merge — Ship the exporter
+**Project**: `briefs`
+**Branch**: `timon/merge/doc`
+**Merged SHA**: `aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa`
+
+**Summary of the change**:
+merged into main
+
+## What you must do
+1. Read `vault/CLAUDE.md` (vault rules: front matter, cross-linking, language) and check with `ls vault/` that you are at the root of the vault repo.
+2. Start from the reports and commits above. Only if they are not enough, read the task with
+   `kanban_get` (or `GET <api>/api/tasks/<docMerge>`) and the code of the commits.
+3. Identify: (a) non-obvious decisions, (b) pitfalls/bugs, (c) reusable patterns.
+   **Ignore** anything derivable from `git log` or the source code.
+   Note: for a `chore` or `research` task, it is normal that nothing deserves recording — leave cleanly without writing if so.
+4. Write into the vault — **every path is prefixed with `vault/`** (your cwd is the repo root,
+   the vault is in `vault/`; without that prefix you create a ghost tree outside the sync):
+   - Project-specific lessons → `vault/wiki/projects/briefs/` (update `_index.md` or create a dedicated note).
+   - Cross-cutting lessons → `vault/wiki/topics/<topic>.md` + a link from the project note where relevant.
+5. **If nothing is useful** → finish without writing, and say why in your done_comment.
+
+## Hard rules
+- Follow the vault/CLAUDE.md format (front matter, language, topic-first, `[[name]]` cross-linking).
+- No code recap nor activity summary (git log + TIMON events do that).
+- 1 short, actionable note > 3 vague notes.
+- No speculative writing: if you have no concrete lesson, leave.

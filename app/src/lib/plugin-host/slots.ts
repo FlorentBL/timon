@@ -262,10 +262,38 @@ export type PageOptions = {
   bareRoute?: boolean;
 };
 
+/**
+ * The section of a project's panel a `project.settings` row goes in (client
+ * API 37). Without one, the row sits under "Integrations", as before.
+ *
+ * Copy of the SDK's `ProjectSettingsSectionOptions`, held to it by
+ * `app/sdk-guards/sdk-mirrors.ts`.
+ */
+export type ProjectSettingsSectionOptions = {
+  /**
+   * The section's id (lowercase letters, digits, `.`, `_`, `-`; 40
+   * characters at most). Rows of several plugins naming the same id share
+   * one section.
+   */
+  id: string;
+  /**
+   * The section's title. A plugin passes its own translated text; a key of
+   * the app's locale files is translated when the panel paints it.
+   */
+  label: string;
+  /**
+   * The product section it follows (`project`, `agents`, `work`, `usage`,
+   * `git`, `services`, `integrations`). Absent or unknown: after them all.
+   */
+  after?: string;
+};
+
 export type SlotEntry = {
   id: string;
   pluginId: string;
   key?: string;
+  /** See `RegisterOptions.section`. */
+  section?: ProjectSettingsSectionOptions;
   widget?: WidgetOptions;
   island?: IslandContentOptions;
   /** See `RegisterOptions.view`. */
@@ -350,6 +378,12 @@ export type RegisterOptions = {
    */
   mascotPart?: MascotPart;
   /**
+   * The section of a project's panel a `project.settings` row goes in
+   * (client API 37), refused on any other slot. Without it, the row sits
+   * under "Integrations"; a host older than 37 ignores it the same way.
+   */
+  section?: ProjectSettingsSectionOptions;
+  /**
    * Where the entry sits in a list slot. Lower comes first.
    *
    * A nav rail is a list whose ORDER carries meaning — Cockpit above Brain,
@@ -420,13 +454,28 @@ function mascotPartRefusal(options: RegisterOptions): string | null {
   return null;
 }
 
+const SECTION_ID_RE = /^[a-z0-9][a-z0-9._-]{0,39}$/;
+
+/** Why a `section` option is refused, or null: read for `project.settings` only, with an id and a label. */
+function sectionRefusal(options: RegisterOptions): string | null {
+  const section = options.section;
+  if (section === undefined) return null;
+  if (options.slot !== PROJECT_SETTINGS_SLOT) return `\`section\` is read for \`${PROJECT_SETTINGS_SLOT}\` only (slot: ${options.slot})`;
+  if (typeof section?.id !== 'string' || !SECTION_ID_RE.test(section.id)) {
+    return `plugin \`${options.pluginId}\`: a section needs an \`id\` (a-z, 0-9, \`.\`, \`_\` and \`-\`, up to 40 characters)`;
+  }
+  if (typeof section.label !== 'string' || !section.label.trim()) return `plugin \`${options.pluginId}\`: section \`${section.id}\` needs a \`label\``;
+  if (section.after !== undefined && typeof section.after !== 'string') return `plugin \`${options.pluginId}\`: section \`${section.id}\`: \`after\` is a section id`;
+  return null;
+}
+
 /** A component for an entry that is data only (a mascot part): it is never painted. */
 const NOTHING: ComponentType = () => null;
 
 export function register(options: RegisterOptions, Component: ComponentType = NOTHING): () => void {
   const slot = slots.get(options.slot);
   if (!slot) throw new Error(`Slot not declared: ${options.slot}`);
-  const refusal = dictationRefusal(options, slot) ?? mascotPartRefusal(options);
+  const refusal = dictationRefusal(options, slot) ?? mascotPartRefusal(options) ?? sectionRefusal(options);
   if (refusal) throw new Error(refusal);
   warnDeprecatedSlot(options);
   const id = `${options.pluginId}:${++sequence}`;
@@ -464,7 +513,7 @@ export function register(options: RegisterOptions, Component: ComponentType = NO
   }
 
   slot.entries.set(entryKey, {
-    id, pluginId: options.pluginId, key: options.key, Component,
+    id, pluginId: options.pluginId, key: options.key, section: options.section, Component,
     widget: options.widget, island: options.island, view: options.view, page: options.page, dictation: options.dictation, mascotPart: options.mascotPart, fallback: options.fallback,
     order: options.order ?? Number.POSITIVE_INFINITY, seq: sequence,
   });
@@ -614,6 +663,93 @@ export const CONFIRM_DIALOG_SLOT = 'confirm.dialog';
 export const APP_CARD_SLOT = 'apps.card';
 
 /**
+ * Slot of a card of the plugin catalog (client API 38, CDC F-APP-7): every
+ * card of the gallery's Discover tab and of a publisher's page paints its
+ * occupant, each with its own plugin, read through `useMarketplaceCard()`.
+ * The product's occupant is the gallery's own `PluginCard`. A boot slot like
+ * `apps.card`: a replacement registers when the plugins load, before the
+ * gallery is open, and the product's card comes back when it leaves.
+ */
+export const MARKETPLACE_CARD_SLOT = 'marketplace.card';
+
+/**
+ * Slot of a plugin's page in the app (client API 38): what the catalog says
+ * of it, its README, its permissions and the Install, Update or Revert
+ * gesture, read through `useMarketplacePage()`. A boot slot like
+ * `apps.card`: the product's page is the fallback.
+ */
+export const MARKETPLACE_PAGE_SLOT = 'marketplace.page';
+
+/**
+ * Blocks a plugin adds to a plugin's page (client API 38), in the column
+ * beside its README: each reads the page through `useMarketplacePage()`. A list
+ * declared at boot, painted by the product's page; nothing shows while none
+ * registers.
+ */
+export const MARKETPLACE_SECTION_SLOT = 'marketplace.plugin.section';
+
+/**
+ * Slots of the pieces the screens of the Plugins area share (client API 38):
+ * the tile of a plugin, its row in a list, the Install button with its steps
+ * and the empty state. Each occupant reads its value through the hook of the
+ * same name (`usePluginTile`…). Boot slots like `apps.card`: the product's
+ * piece is the fallback.
+ */
+export const PLUGINS_TILE_SLOT = 'plugins.tile';
+export const PLUGINS_ROW_SLOT = 'plugins.row';
+export const PLUGINS_INSTALL_SLOT = 'plugins.install';
+export const PLUGINS_EMPTY_SLOT = 'plugins.empty';
+/** The banner at the head of a plugin's, connector's or skill's page, read with `usePluginCover`. */
+export const PLUGINS_COVER_SLOT = 'plugins.cover';
+
+/**
+ * Slot of the bento at the head of Discover (client API 38): the cards are
+ * chosen by the host, the occupant reads them with `usePluginBento` and lays
+ * them out. A boot slot like the pieces above.
+ */
+export const PLUGINS_BENTO_SLOT = 'plugins.bento';
+
+/**
+ * Slot of the type chips at the head of the area (client API 38), read with
+ * `usePluginTypes`. A boot slot like the pieces above.
+ */
+export const PLUGINS_TYPES_SLOT = 'plugins.types';
+
+/**
+ * Slot of the call to Timon Pro (client API 38): the head of its offer, the
+ * band on Discover and the block on a Pro plugin's page, told apart by
+ * `variant`. The host words it and picks the actions, the occupant reads them
+ * with `usePluginPro`. A boot slot like the pieces above.
+ */
+export const PLUGINS_PRO_SLOT = 'plugins.pro';
+
+/**
+ * Slots of the card connectors and skills share (client API 38): its tile, its
+ * row in a list and its page. Each occupant reads its value through the hook of
+ * the same name (`useItemTile`…). Boot slots like `apps.card`: the product's
+ * piece is the fallback.
+ */
+export const ITEMS_TILE_SLOT = 'items.tile';
+export const ITEMS_ROW_SLOT = 'items.row';
+export const ITEMS_PAGE_SLOT = 'items.page';
+
+/**
+ * Slots of the two pieces several skill screens share (client API 38): who
+ * receives a skill, and the agents it can be given to. Each occupant reads its
+ * value through the hook of the same name (`useSkillRecipients`…). Boot slots
+ * like `apps.card`: the product's piece is the fallback.
+ */
+export const SKILLS_RECIPIENTS_SLOT = 'skills.recipients';
+export const SKILLS_HOLDERS_SLOT = 'skills.holders';
+
+/**
+ * Slot of "Who can use it?" (client API 38): asked when an MCP server is added,
+ * when a service is connected and on a connector's page. The occupant reads
+ * `useConnectorAccess`; a boot slot, the product's piece being the fallback.
+ */
+export const CONNECTORS_ACCESS_SLOT = 'connectors.access';
+
+/**
  * Slot of the secret requests of a conversation (`secret_request`): the card
  * with the masked field an agent's request opens. A boot slot like
  * `chat.document`: a replacement registers when the plugins load, before any
@@ -737,6 +873,16 @@ export const CONFLICT_DIALOG_SLOT = 'forge.conflict.dialog';
 export const PULL_REQUEST_DIALOG_SLOT = 'kanban.pull.dialog';
 
 /**
+ * Slot of the Kanban pipelines editor, the body of the `/kanban/pipelines`
+ * page: the list of pipelines, the canvas of the selected one and the
+ * inspector of its selected step. The occupant reads `usePipelineEditor()`
+ * (client API 21) and paints; the page keeps the reads, the selection and the
+ * roles' resolution. A boot slot like `kanban.pull.dialog`: the product's
+ * editor is the fallback and comes back when a replacement leaves.
+ */
+export const PIPELINE_EDITOR_SLOT = 'kanban.pipeline.editor';
+
+/**
  * Slot of the rows plugins add to a project's settings (client API 19), in the
  * project's window under "Integrations": one row each, a title and a status on
  * the left, one action on the right, the rest in a "…" menu. The occupant reads
@@ -768,8 +914,8 @@ export const PROJECT_SIGNAL_SLOT = 'project.signal';
 export const PROJECT_EDIT_DIALOG_SLOT = 'project.edit.dialog';
 
 /**
- * Slot of the table of contents of a long list page (the Skills and MCP tabs
- * of Capabilities): the sticky column on the left that jumps to a section.
+ * Slot of the table of contents of a long list page (the Skills and Connectors
+ * spaces of Plugins): the sticky column on the left that jumps to a section.
  * Every page that has one paints its occupant, which reads `usePageToc()`. A
  * boot slot like `apps.card`: a replacement registers when the plugins load,
  * before the page is open, and the product's table comes back when it leaves.
@@ -950,6 +1096,23 @@ function declareBootSlots(): void {
   declareSlot(DIRECTORY_PICKER_SLOT, 'single');
   declareSlot(CONFIRM_DIALOG_SLOT, 'single');
   declareSlot(APP_CARD_SLOT, 'single');
+  declareSlot(MARKETPLACE_CARD_SLOT, 'single');
+  declareSlot(MARKETPLACE_PAGE_SLOT, 'single');
+  declareSlot(MARKETPLACE_SECTION_SLOT, 'list');
+  declareSlot(PLUGINS_TILE_SLOT, 'single');
+  declareSlot(PLUGINS_ROW_SLOT, 'single');
+  declareSlot(PLUGINS_INSTALL_SLOT, 'single');
+  declareSlot(PLUGINS_EMPTY_SLOT, 'single');
+  declareSlot(PLUGINS_BENTO_SLOT, 'single');
+  declareSlot(PLUGINS_COVER_SLOT, 'single');
+  declareSlot(PLUGINS_TYPES_SLOT, 'single');
+  declareSlot(PLUGINS_PRO_SLOT, 'single');
+  declareSlot(ITEMS_TILE_SLOT, 'single');
+  declareSlot(ITEMS_ROW_SLOT, 'single');
+  declareSlot(ITEMS_PAGE_SLOT, 'single');
+  declareSlot(SKILLS_RECIPIENTS_SLOT, 'single');
+  declareSlot(SKILLS_HOLDERS_SLOT, 'single');
+  declareSlot(CONNECTORS_ACCESS_SLOT, 'single');
   declareSlot(KANBAN_CARD_SLOT, 'single');
   declareSlot(TODO_FORM_SLOT, 'single');
   declareSlot(TODO_LANDING_SLOT, 'single');
@@ -957,6 +1120,7 @@ function declareBootSlots(): void {
   declareSlot(PUBLISH_DIALOG_SLOT, 'single');
   declareSlot(CONFLICT_DIALOG_SLOT, 'single');
   declareSlot(PULL_REQUEST_DIALOG_SLOT, 'single');
+  declareSlot(PIPELINE_EDITOR_SLOT, 'single');
   declareSlot(PAGE_TOC_SLOT, 'single');
   declareSlot(PROJECT_SETTINGS_SLOT, 'list');
   declareSlot(PROJECT_SIGNAL_SLOT, 'list');

@@ -9,12 +9,17 @@
  * that click, and the token it carries is all the daemon trusts.
  */
 import { t } from '@/lib/i18n';
+import { proRefusal } from '@/lib/plugin-pro';
 import { pathsToAuthorize, type ProviderBinary } from '@/lib/providers';
 import { settingsPath } from '@/lib/settings-path';
 import type { SpawnApproval } from '@/lib/plugin-spawn';
 
 export type InstallSignature =
-  | { state: 'signed'; keyId: string }
+  /**
+   * `signer`: whose key it is, by the daemon's own key list: the maintainers, or
+   * the catalog, which also signs what it only checked. Absent from older daemons.
+   */
+  | { state: 'signed'; keyId: string; signer?: 'timon' | 'catalog' }
   | { state: 'unsigned'; loads: boolean }
   | { state: 'tampered' };
 
@@ -43,9 +48,13 @@ export type TeamPreview = {
   warnings: string[];
 };
 
+/** A text file of the package as its author wrote it (Markdown). `truncated`: only its beginning. */
+export type PreviewText = { text: string; truncated: boolean };
+
 export type PluginPreview = {
   token: string;
-  origin: 'upload' | 'path' | 'detected';
+  /** `catalog`: downloaded by the daemon from the plugin catalog and checked against its signed index. */
+  origin: 'upload' | 'path' | 'detected' | 'catalog';
   format: 'archive' | 'folder';
   pkg: string;
   version: string;
@@ -76,11 +85,28 @@ export type PluginPreview = {
   /** `data:` URLs built by the daemon from files the manifest names. */
   icon: string | null;
   cover: string | null;
+  // What the page of the plugin shows, read from the package. Absent from older
+  // daemons; stills and texts are empty for a package of the catalog.
+  screenshots?: string[];
+  readme?: PreviewText | null;
+  changelog?: PreviewText | null;
+  /** Of `permissions`, the sensitive ones. */
+  sensitive?: string[];
+  categories?: string[];
+  palette?: string[] | null;
+  homepage?: string | null;
+  repository?: string | null;
+  /** An address or an e-mail address. */
+  support?: string | null;
+  /** The `license` of its `package.json`. */
+  packageLicense?: string | null;
+  requires?: { apiVersion: number; daemonApiVersion: number; node: string | null } | null;
   signature: InstallSignature;
   manifestError: string | null;
   /** `engines.node` excludes the Node the daemon runs plugins on (TODO #763). Absent from older daemons. */
   engineError?: string | null;
-  installed: { version: string } | null;
+  /** `linked`: this package runs from a folder of its developer, outside the plugins folder. Absent from older daemons. */
+  installed: { version: string; linked?: boolean } | null;
   /** npm name of the package gone from this id, whose grants go when this one lands. Absent from older daemons. */
   replaces?: string | null;
   /** This signed package updates an unsigned copy of itself: data, settings and grants kept. Absent from older daemons. */
@@ -92,8 +118,55 @@ export type PluginPreview = {
    */
   spawn?: SpawnApproval | null;
   installable: boolean;
-  blocked: 'manifest' | 'tampered' | 'node-engine' | null;
+  blocked: 'manifest' | 'tampered' | 'node-engine' | 'already-installed' | null;
+  /** From the plugin catalog only: what its signed index says, and the checks passed (`stageFromCatalog`). */
+  catalog?: CatalogFacts;
+  /** From the plugin catalog, a bundle only: the children it resolved there, installed with it. */
+  catalogChildren?: CatalogChild[];
+  /** A catalog update only, which carries no `catalog`: who publishes it (`prepareUpdate`). */
+  standing?: CatalogStanding;
 };
+
+/** Who publishes a plugin and how far Timon vouches for them, from the signed index. */
+export type CatalogStanding = { publisher: string; trust: CatalogTrust; sensitive: string[] };
+
+export type CatalogTrust = 'official' | 'verified' | 'community';
+
+/** What an incompatible catalog version needs that this Timon lacks. */
+export type CatalogRequirement =
+  | { kind: 'api'; apiVersion: number; daemonApiVersion: number; timonVersion: string }
+  | { kind: 'node'; range: string; node: string };
+
+/** One check the daemon ran on a catalog package, in the order it ran them. */
+export type CatalogCheck =
+  | { check: 'index-signed' }
+  | { check: 'archive-digest'; sha256: string }
+  | { check: 'package-signature'; keyId: string }
+  | { check: 'publisher-signature'; keyId: string }
+  | { check: 'not-revoked' }
+  | { check: 'compatible'; apiVersion: number; node: string }
+  | { check: 'review'; reviewed: boolean };
+
+/** Read from the catalog's SIGNED index by the daemon, never from a page. */
+export type CatalogFacts = {
+  id: string;
+  version: string;
+  channel: 'stable' | 'beta';
+  publisher: string;
+  trust: CatalogTrust;
+  permissions: string[];
+  /** The permissions the daemon reads twice. */
+  sensitive: string[];
+  size: number;
+  publishedAt: string;
+  checks: CatalogCheck[];
+};
+
+/** A child of a catalog bundle: staged with it, refused (with why), or not in the catalog. */
+export type CatalogChild =
+  | { id: string; state: 'staged'; preview: PluginPreview; catalog: CatalogFacts }
+  | { id: string; state: 'refused'; code: string; message: string; requires: CatalogRequirement | null }
+  | { id: string; state: 'absent' };
 
 /**
  * Where a named secret stands on the daemon (`plugins/vault-grants.ts`):
@@ -249,6 +322,19 @@ export class PluginInstallError extends Error {
   }
 }
 
+/** The refusals of `POST /api/marketplace/install`, each a sentence of the locale. */
+const CATALOG_ERRORS = [
+  'catalog-off', 'catalog-empty', 'not-in-catalog', 'version-not-found', 'yanked', 'revoked', 'incompatible',
+  'download-failed', 'size-mismatch', 'sha256-mismatch', 'catalog-mismatch',
+];
+
+/** "Requires a Timon newer than 0.1.15", or the Node it needs: why an Install button stays off. */
+export function catalogRequirementText(requires: CatalogRequirement): string {
+  return requires.kind === 'api'
+    ? t('pluginsPage.catalog.requires.api', { version: requires.timonVersion })
+    : t('pluginsPage.catalog.requires.node', { range: requires.range, node: requires.node });
+}
+
 /**
  * What the user reads when a step fails. The daemon's codes are mapped to
  * sentences of the locale; an unknown code falls back to the daemon's own
@@ -258,11 +344,19 @@ export function installErrorMessage(status: number, body: unknown): string {
   const code = typeof (body as { error?: unknown } | null)?.error === 'string' ? (body as { error: string }).error : '';
   const message = typeof (body as { message?: unknown } | null)?.message === 'string' ? (body as { message: string }).message : '';
   if (status === 401) return t('pluginsPage.install.errors.unauthenticated');
+  // A licence refusal is a 403 too, and says nothing about the account.
+  const refusal = proRefusal(code);
+  if (refusal) return t(`pluginsPro.refusal.${refusal}`);
   if (status === 403 && code === 'plugin_composition_fixed') return t('freeLicense.plugin_composition_fixed');
   if (status === 403) return t('pluginsPage.install.errors.forbidden');
+  if (code === 'incompatible') {
+    const requires = (body as { requires?: CatalogRequirement | null } | null)?.requires ?? null;
+    if (requires) return catalogRequirementText(requires);
+  }
+  if (CATALOG_ERRORS.includes(code)) return t(`pluginsPage.catalog.errors.${code}`);
   const known = ['too-large', 'too-many-entries', 'not-gzip', 'not-archive', 'not-zip', 'zip64', 'encrypted', 'multi-volume', 'compression', 'unsafe-path', 'link', 'layout', 'corrupt', 'not-a-plugin',
     'invalid-path', 'forbidden-path', 'unreadable', 'not-found', 'expired', 'tampered', 'manifest', 'npm-missing', 'install-failed', 'name-taken', 'already-installed',
-    'mismatch', 'refused', 'not-provider', 'not-grantable', 'conflict'];
+    'mismatch', 'refused', 'not-provider', 'not-grantable', 'conflict', 'unreviewed-acknowledgement-required'];
   if (known.includes(code)) return t(`pluginsPage.install.errors.${code}`);
   return message || t('pluginsPage.install.errors.generic', { status });
 }
@@ -316,19 +410,66 @@ export function stageUpload(file: Blob): Promise<PluginPreview> {
 }
 
 /**
+ * The daemon downloads the plugin from the catalog, checks it against the
+ * signed index and stages it, with the children of a bundle it resolves there.
+ * Only an id travels: the archive's address is the index's, never the
+ * browser's. Nothing installs: each token is confirmed like any other preview.
+ */
+export async function stageFromCatalog(id: string, opts: { version?: string; channel?: 'stable' | 'beta' } = {}): Promise<PluginPreview> {
+  const staged = await request<{ preview: PluginPreview; catalog: CatalogFacts; children: CatalogChild[] }>('POST', '/catalog', {
+    id,
+    ...(opts.version ? { version: opts.version } : {}),
+    ...(opts.channel ? { channel: opts.channel } : {}),
+  });
+  return { ...staged.preview, catalog: staged.catalog, catalogChildren: staged.children };
+}
+
+/** The tokens of a catalog bundle's children, confirmed before the bundle so it finds them installed. */
+export function stagedCatalogChildren(preview: PluginPreview): Array<{ id: string; preview: PluginPreview; catalog: CatalogFacts }> {
+  return (preview.catalogChildren ?? []).flatMap((child) => (child.state === 'staged' ? [{ id: child.id, preview: child.preview, catalog: child.catalog }] : []));
+}
+
+/**
+ * What no person reviewed in this install: whether the plugin or a child its
+ * bundle brings from the catalog is `community`, and the sensitive permissions
+ * those ask for, each once. The daemon refuses the latter without
+ * `acknowledgeUnreviewed`; `official` and `verified` never count.
+ */
+export function unreviewedCatalogRisk(preview: PluginPreview): { unreviewed: boolean; rootUnreviewed: boolean; sensitive: string[] } {
+  const facts = [
+    ...(preview.catalog ? [preview.catalog] : []),
+    ...stagedCatalogChildren(preview).map((child) => child.catalog),
+  ].filter((catalog) => catalog.trust === 'community');
+  return {
+    unreviewed: facts.length > 0,
+    rootUnreviewed: preview.catalog?.trust === 'community',
+    sensitive: [...new Set(facts.flatMap((catalog) => catalog.sensitive))],
+  };
+}
+
+/**
  * `authorizeExec`: the resolved paths the person accepted for a provider — only what the sheet showed.
  * `vault`: the named secrets and hosts, every line as shown; omitted when the preview had none.
  * `execChildren`: the same paths for the providers a bundle brings, only those ticked.
  * `vaultChildren`: the named lines of each child a bundle brings, every one as shown;
  * omitted when no child names anything, so nothing is granted to any child.
  * `approveSpawn`: the "Start missions" box was ticked; sent only then.
+ * `acknowledgeUnreviewed`: the person ticked the box accepting the sensitive
+ * permissions of a plugin no person reviewed (`unreviewedCatalogRisk`).
  */
 export function confirmInstall(
-  token: string, authorizeExec?: string[], vault?: VaultConsent, execChildren?: ChildExecConsent[], vaultChildren?: ChildVaultConsent[], approveSpawn?: boolean,
+  token: string,
+  authorizeExec?: string[],
+  vault?: VaultConsent,
+  execChildren?: ChildExecConsent[],
+  vaultChildren?: ChildVaultConsent[],
+  approveSpawn?: boolean,
+  acknowledgeUnreviewed = false,
 ): Promise<InstallOutcome> {
   return request('POST', '/confirm', {
     token,
     confirm: true,
+    ...(acknowledgeUnreviewed ? { acknowledgeUnreviewed: true } : {}),
     ...(authorizeExec ? { authorizeExec } : {}),
     ...(vault ? { vault } : {}),
     ...(execChildren?.length ? { authorizeExecChildren: execChildren } : {}),
@@ -404,6 +545,12 @@ export function discardPreview(token: string): void {
   void request('DELETE', `/staged/${encodeURIComponent(token)}`).catch(() => {});
 }
 
+/** A sheet closed unconfirmed: its token, and those of the catalog children staged with it. */
+export function discardPreviewGroup(preview: PluginPreview): void {
+  discardPreview(preview.token);
+  for (const child of stagedCatalogChildren(preview)) discardPreview(child.preview.token);
+}
+
 /**
  * One line for the signature verdict, and how loud it must be. `unsignedLoads`
  * is developer mode as the daemon applies it NOW: the preview's `loads` was
@@ -411,9 +558,65 @@ export function discardPreview(token: string): void {
  * sheet itself, or in Settings).
  */
 export function signatureSummary(signature: InstallSignature, unsignedLoads?: boolean): { tone: 'ok' | 'warn' | 'danger'; text: string } {
-  if (signature.state === 'signed') return { tone: 'ok', text: t('pluginsPage.install.signed') };
+  if (signature.state === 'signed') {
+    return { tone: 'ok', text: signature.signer ? t(`pluginsPage.install.signedBy.${signature.signer}.title`) : t('pluginsPage.install.signed') };
+  }
   if (signature.state === 'tampered') return { tone: 'danger', text: t('pluginsPage.install.tampered') };
   return { tone: 'warn', text: t((unsignedLoads ?? signature.loads) ? 'pluginsPage.install.unsignedLoads' : 'pluginsPage.install.unsignedBlocked') };
+}
+
+/**
+ * What becomes of the copy this install takes the place of; `null` without one.
+ * A picked folder is linked in its turn, so only an archive leaves a linked folder.
+ */
+export function replacedCopyText(preview: PluginPreview): string | null {
+  const { installed, updatesUnsigned } = preview;
+  // The refusal says it: nothing is replaced.
+  if (preview.blocked === 'already-installed') return null;
+  if (!installed) return updatesUnsigned ? t('pluginsPage.install.replaced.signedAfterUnsigned') : null;
+  const { version } = installed;
+  if (installed.linked && preview.format === 'archive') {
+    return t(updatesUnsigned ? 'pluginsPage.install.replaced.signedOverFolder' : 'pluginsPage.install.replaced.overFolder', { version });
+  }
+  return updatesUnsigned
+    ? t('pluginsPage.install.replaced.signedOverCopy', { version })
+    : t('pluginsPage.install.alreadyInstalled', { version });
+}
+
+type Release = { core: number[]; pre: string[] };
+
+function releaseOf(version: string): Release | null {
+  const match = /^v?(\d+)\.(\d+)\.(\d+)(?:-([0-9A-Za-z.-]+))?(?:\+.*)?$/.exec(version.trim());
+  if (!match) return null;
+  return { core: [Number(match[1]), Number(match[2]), Number(match[3])], pre: match[4]?.split('.') ?? [] };
+}
+
+/** Semver order of two pre-release words: a number stands before a word. */
+function comparePre(a: string, b: string): number {
+  const numeric = [a, b].map((word) => /^\d+$/.test(word));
+  if (numeric[0] && numeric[1]) return Number(a) - Number(b);
+  if (numeric[0] !== numeric[1]) return numeric[0] ? -1 : 1;
+  return a < b ? -1 : a > b ? 1 : 0;
+}
+
+function isNewer(next: string, current: string): boolean {
+  const a = releaseOf(next);
+  const b = releaseOf(current);
+  if (!a || !b) return false;
+  for (let i = 0; i < 3; i += 1) if (a.core[i] !== b.core[i]) return a.core[i]! > b.core[i]!;
+  if (a.pre.length === 0 || b.pre.length === 0) return a.pre.length === 0 && b.pre.length > 0;
+  for (let i = 0; i < Math.min(a.pre.length, b.pre.length); i += 1) {
+    const order = comparePre(a.pre[i]!, b.pre[i]!);
+    if (order !== 0) return order > 0;
+  }
+  return a.pre.length > b.pre.length;
+}
+
+/** The word of the one main action, from what is installed here: going back to an older version is neither an update nor the same again. */
+export function installActionLabel(preview: PluginPreview): string {
+  if (!preview.installed) return t('pluginsPage.install.confirm');
+  if (preview.installed.version === preview.version) return t('pluginsPage.install.sameAgain');
+  return t(isNewer(preview.version, preview.installed.version) ? 'pluginsPage.install.update' : 'pluginsPage.install.reinstall');
 }
 
 /** `data:` URLs only: the preview must never make the browser fetch an address. */

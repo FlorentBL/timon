@@ -44,7 +44,10 @@ import { isInside, realOrResolved } from './cross-project-writes.js';
 import { getHost } from './host/index.js';
 import { nodeRuntime } from './host/node-runtime.js';
 import type { PluginReadOnlyMissionOptions } from './plugins/sdk-contract/missions.js';
+import { READ_ONLY_META_KEY, readOnlyMarkOf } from './read-only-mark.js';
 import { issueReadOnlyMessageToken } from './users/api-tokens.js';
+
+export { isReadOnlySource, READ_ONLY_META_KEY } from './read-only-mark.js';
 
 /**
  * The web tools a read-only mission is refused, in the names `disallowed_tools` carries: Claude
@@ -52,9 +55,6 @@ import { issueReadOnlyMessageToken } from './users/api-tokens.js';
  * (Codex's `web_search`).
  */
 export const READ_ONLY_WEB_TOOLS: readonly string[] = Object.freeze(['WebFetch', 'WebSearch']);
-
-/** Key of the mark in a mission's source meta. */
-export const READ_ONLY_META_KEY = 'timon_read_only';
 
 /** The permission mode a read-only mission runs in: the one that writes nothing. */
 export const READ_ONLY_PERMISSION_MODE = 'plan';
@@ -113,24 +113,9 @@ export function requestedSourceMeta(meta: unknown): unknown {
 
 /** An invalid scoped mark stays read-only and loses its exceptions. */
 export function readOnlySource(sourceMeta: string | null | undefined): ReadOnlyMission | false {
-  if (!sourceMeta) return false;
-  try {
-    const meta = JSON.parse(sourceMeta) as Record<string, unknown> | null;
-    const mark = meta?.[READ_ONLY_META_KEY];
-    if (mark === true) return true;
-    if (mark && typeof mark === 'object') return ReadOnlyOptions.safeParse(mark).data ?? true;
-    return false;
-  } catch {
-    return false;
-  }
-}
-
-/**
- * Whether a mission's source meta carries the read-only mark, in either form: a scoped
- * mark guards a mission exactly like a plain one. Malformed JSON carries none.
- */
-export function isReadOnlySource(sourceMeta: string | null | undefined): boolean {
-  return readOnlySource(sourceMeta) !== false;
+  const mark = readOnlyMarkOf(sourceMeta);
+  if (mark === null) return false;
+  return mark === true ? true : ReadOnlyOptions.safeParse(mark).data ?? true;
 }
 
 /**

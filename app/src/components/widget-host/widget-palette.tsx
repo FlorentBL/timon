@@ -163,7 +163,7 @@ export function WidgetPalette() {
               {(['all', ...presentPages] as const).map((p) => (
                 <button key={p} type="button" role="tab" aria-selected={activePage === p} onClick={() => setPage(p)}
                   className={cn('h-7 min-w-0 flex-1 truncate rounded-md px-2.5 text-xs font-medium outline-none transition-colors focus-visible:ring-2 focus-visible:ring-ring',
-                    activePage === p ? 'bg-background text-foreground shadow-sm' : 'text-muted-foreground hover:text-foreground')}>
+                    activePage === p ? 'bg-field-page text-foreground shadow-sm' : 'text-muted-foreground hover:text-foreground')}>
                   {t(`widgets.palette.page.${p}`)}
                 </button>
               ))}

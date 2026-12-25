@@ -1,0 +1,46 @@
+{
+  "pluginsInstalled": {
+    "title": "Installés",
+    "removeFilter": "Retirer le filtre {filter}",
+    "empty": "Aucun plugin installé",
+    "emptyText": "Ce que vous installez apparaît ici.",
+    "discover": "Découvrir des plugins",
+    "noName": "Rien à ce nom parmi les installés",
+    "noNameText": "Il existe peut-être dans la marketplace.",
+    "skills": "Skills de {brand}",
+    "otherSkills": "Autres skills",
+    "seeSkills": "{count, plural, one {Voir le # skill} other {Voir les # skills}}",
+    "versions": "{from} → {to}",
+    "view": "Voir",
+    "viewNamed": "Voir {name}",
+    "updateAll": "Tout mettre à jour",
+    "updating": "Mise à jour…",
+    "needsAgreement": "Demande votre accord",
+    "updateRefused": "La mise à jour est installée, mais Timon ne l’a pas chargée : {reason}",
+    "updateNotInstallable": "Cette version ne peut pas être installée.",
+    "summary": {
+      "done": "{count, plural, one {# plugin mis à jour.} other {# plugins mis à jour.}}",
+      "consent": "{count, plural, one {# mise à jour attend votre accord.} other {# mises à jour attendent votre accord.}}",
+      "failed": "{count, plural, one {# mise à jour a échoué.} other {# mises à jour ont échoué.}}"
+    },
+    "reason": {
+      "unsigned": "Signature absente : Timon ne l’a pas chargé.",
+      "tampered": "Ses fichiers ne correspondent plus à sa signature : Timon ne l’a pas chargé.",
+      "unlicensed": "Votre licence ne le permet pas.",
+      "api-version": "Il lui faut une autre version de Timon.",
+      "node-engine": "Il lui faut une autre version de Node.js que celle qui fait tourner les plugins.",
+      "manifest": "Sa fiche de description est invalide.",
+      "duplicate-id": "Un autre plugin utilise déjà son identifiant.",
+      "forbidden-inject": "Il demande un accès interdit aux plugins.",
+      "import": "Son code n’a pas pu démarrer.",
+      "migration": "Ses données n’ont pas pu être préparées.",
+      "failed": "Il s’est arrêté sur une erreur."
+    },
+    "group": {
+      "attention": "À vérifier",
+      "updates": "À mettre à jour",
+      "active": "Actifs",
+      "disabled": "Désactivés"
+    }
+  }
+}

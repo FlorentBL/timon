@@ -107,3 +107,29 @@ test('renamePlanPreset refuses a taken name, an unknown id and an invalid name; 
   assert.deepEqual(renamePlanPreset([PRESET, day], 'p1', 'NIGHT', 5)?.[0], { ...PRESET, name: 'NIGHT', updatedAt: 5 }, 'its own name in another case is fine');
   assert.deepEqual(removePlanPreset([PRESET, day], 'p1'), [day]);
 });
+
+test('a preset keeps the pipeline it was saved for; one saved before the field has none, and goes back without it', async () => {
+  const { readPlanPresets: read, upsertPlanPreset: upsert, presetBody, presetPipeline } = await import('./plan-presets');
+  const pair = { backend: 'claude', model: 'opus' };
+  const [withOne, older, bad] = read({ presets: [
+    { id: 'a', name: 'A', roles: { research: pair }, pipeline: 'ui-flow', updatedAt: 1 },
+    { id: 'b', name: 'B', roles: { code: pair }, updatedAt: 1 },
+    { id: 'c', name: 'C', roles: { code: pair }, pipeline: 'Not An Id', updatedAt: 1 },
+  ] });
+  assert.equal(withOne!.pipeline, 'ui-flow');
+  assert.deepEqual(withOne!.roles, { research: pair }, 'a role a step may run on is kept');
+  assert.equal('pipeline' in older!, false);
+  assert.equal('pipeline' in bad!, false, 'a malformed reference is dropped, the preset kept');
+  assert.deepEqual(presetBody(older!), { id: 'b', name: 'B', roles: { code: pair } });
+
+  const saved = upsert([], 'Day', { code: pair }, () => 'id-1', 5, 'code-self')!;
+  assert.equal(saved[0]!.pipeline, 'code-self');
+  assert.equal('pipeline' in upsert([], 'Day', { code: pair }, () => 'id-1', 5)![0]!, false);
+
+  // Applying: none to change, the one named while it exists (or while the list
+  // is not read), the fallback and the missing id once it is gone.
+  assert.deepEqual(presetPipeline(older!, ['full'], 'full'), { missing: null });
+  assert.deepEqual(presetPipeline(withOne!, ['full', 'ui-flow'], 'full'), { pipeline: 'ui-flow', missing: null });
+  assert.deepEqual(presetPipeline(withOne!, null, 'full'), { pipeline: 'ui-flow', missing: null });
+  assert.deepEqual(presetPipeline(withOne!, ['full'], 'full'), { pipeline: 'full', missing: 'ui-flow' });
+});

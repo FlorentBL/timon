@@ -165,6 +165,12 @@ export function WidgetZone({
   const allowed = accepts(definition);
   const { setNodeRef, isOver } = useDroppable({ id: `zone:${zone}`, disabled: !allowed });
   const entries = widgetsOf(zone);
+  // One list for one order: dnd-kit publishes it through a context, and a new
+  // array at each render had React look for its readers through every card of
+  // the zone, the hundreds of rows of the missions included.
+  const order = entries.map((e) => e.id).join('\n');
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  const sortableIds = useMemo(() => entries.map((e) => e.id), [order]);
   const aside = useRef<HTMLElement | null>(null);
   const [zoneHeight, setZoneHeight] = useState(0);
   useEffect(() => {
@@ -243,7 +249,7 @@ export function WidgetZone({
       {editing && empty && !dragging && (horizontal
         ? <p className="whitespace-nowrap px-2 text-[11px] text-muted-foreground">{t('widgets.dropHere')}</p>
         : <p className="p-3 text-center text-xs text-muted-foreground">{label} · {t('widgets.dropHere')}</p>)}
-      <SortableContext items={entries.map((e) => e.id)} strategy={horizontal ? horizontalListSortingStrategy : verticalListSortingStrategy}>
+      <SortableContext items={sortableIds} strategy={horizontal ? horizontalListSortingStrategy : verticalListSortingStrategy}>
         {docked && <div aria-hidden data-add-widget-spacer className="min-h-0 flex-1" />}
         {stacks.map((members) => {
           const sharedIndex = shared.indexOf(members);

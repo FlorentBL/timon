@@ -370,7 +370,7 @@ function RailButton({ label, title, active, dimmed, onClick, children }: {
       onClick={onClick}
       className={cn(
         'relative grid size-7 flex-none place-items-center rounded-md transition-colors',
-        active ? 'bg-background text-foreground shadow-sm' : 'text-muted-foreground hover:bg-background/60 hover:text-foreground',
+        active ? 'bg-field-page text-foreground shadow-sm' : 'text-muted-foreground hover:bg-background/60 hover:text-foreground',
         dimmed && !active && 'opacity-60',
       )}
     >
@@ -495,7 +495,7 @@ function CustomSlug({ provider, open, onOpen, value, onValue, disabled, onSubmit
         placeholder={t('modelPicker.customPlaceholder')}
         disabled={disabled}
         autoFocus
-        className="h-6 min-w-0 flex-1 rounded-md bg-muted/60 px-2 text-[11px] text-foreground outline-none placeholder:text-muted-foreground focus-visible:ring-2 focus-visible:ring-ring [@media_(pointer:coarse)]:text-[16px]"
+        className="h-6 min-w-0 flex-1 rounded-md bg-field/60 px-2 text-[11px] text-foreground outline-none placeholder:text-muted-foreground focus-visible:ring-2 focus-visible:ring-ring [@media_(pointer:coarse)]:text-[16px]"
       />
       <button
         type="submit"

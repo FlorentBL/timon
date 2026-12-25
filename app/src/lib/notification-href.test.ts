@@ -58,6 +58,12 @@ test('anything that is not a well-formed consent anchor keeps its old meaning', 
   );
 });
 
+test("a person's step opens its form over the board, never the task its assignee may not read", () => {
+  const id = '6f1e2b0a-3c4d-4e5f-8a9b-0c1d2e3f4a5b';
+  assert.equal(notificationHref({ mission_id: null, task_id: 't-1', anchor: `human-step:${id}` }), `/kanban?human-step=${id}`);
+  assert.equal(notificationHref({ mission_id: null, task_id: 't-1', anchor: 'human-step:not-an-id' }), '/chat?task=t-1');
+});
+
 test("a plugin's mission card opens its sheet in the gallery, as the push payload does", () => {
   assert.equal(notificationHref({ ...none, anchor: 'plugin-spawn:acme-bot' }), '/plugins?plugin=acme-bot');
   assert.equal(notificationHref({ ...none, anchor: 'plugin-spawn:@acme/x' }), '/plugins?plugin=%40acme%2Fx');

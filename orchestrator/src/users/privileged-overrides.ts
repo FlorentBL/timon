@@ -192,11 +192,23 @@ function callerCeiling(req: Request): string | null {
  * for a task a mission created, TIM-0082). Same answer `overrideAuthority`
  * gives the mission's own token: an open install has no account to restrict, a
  * developer account is unrestricted, any other account is relaxed only when it
- * holds `agents:privileged-config`, and a mission nobody owns holds nothing.
+ * holds `agents:privileged-config`, and a mission nobody owns holds nothing. A
+ * plugin's mission acts for the person who allowed the plugin, while they do.
  */
 export function missionOverrideAuthority(missionId: string): OverrideAuthority {
+  return accountOverrideAuthority(dbApi.missionAccount(missionId)?.id ?? null);
+}
+
+/**
+ * The authority of an account, read from the data, for a decision taken
+ * after its request is gone (a task the dispatcher launches for its owner).
+ * Same grid as `missionOverrideAuthority`: an open install restricts nobody,
+ * an inactive or vanished account holds nothing, a superadmin or developer
+ * account is unrestricted, any other is relaxed with
+ * `agents:privileged-config`. `null` is no account, which holds nothing.
+ */
+export function accountOverrideAuthority(ownerId: string | null): OverrideAuthority {
   if (dbApi.countUsers() === 0) return { relaxed: true, ceiling: null };
-  const ownerId = dbApi.missionOwnerId(missionId);
   const owner = ownerId ? dbApi.getUserById(ownerId) : undefined;
   if (!owner || owner.status !== 'active') return RESTRICTED;
   if (owner.is_superadmin) return { relaxed: true, ceiling: null };
@@ -930,7 +942,7 @@ export function skillWideningRefusal(
       if (toolCovered(tool, granted)) continue;
       const whom = opts.reach ? `the agents ${opts.reach}` : 'an agent';
       return `${label} adds skill ${id}, which pre-authorises ${tool}: an agent's token cannot give ${whom} a tool through a skill, `
-        + 'whatever its account holds, unless its mission runs in bypassPermissions. A person attaches it from the Agents or Skills page of the app. '
+        + 'whatever its account holds, unless its mission runs in bypassPermissions. A person attaches it from the Agents page or from Marketplace → Skills in the app. '
         + 'A skill that declares no allowed-tools can be attached; removing a skill, or sending the list unchanged, is accepted';
     }
   }
@@ -1113,6 +1125,28 @@ export function llmChoiceRefusal(
     if (typeof model !== 'string') return `${label} model must be a string`;
     const modelError = modelRefusal(backend, model);
     if (modelError) return `${label}: ${modelError}`;
+  }
+  return null;
+}
+
+/**
+ * The backends a Kanban pipeline's steps select (`backend`, `fallbackBackend`,
+ * each with its model), judged like a task's own overrides (`llmChoiceRefusal`):
+ * a step runs unattended on what it names, exactly as a task created with
+ * that `backend_override` or `fallback_backend_override` would, so a caller
+ * the task route would refuse a backend must not get it through a pipeline.
+ * Judged when a pipeline is written (the writer), when a task or a series
+ * plan selects it (the creator), and when the dispatcher freezes it for a
+ * chain (the task's owner). The refusal names the step and the field.
+ */
+export function pipelineLlmRefusal(
+  steps: readonly { id: string; backend?: string; model?: string; fallbackBackend?: string; fallbackModel?: string }[],
+  authority: OverrideAuthority,
+): string | null {
+  for (const step of steps) {
+    const refusal = llmChoiceRefusal({ backend: step.backend, model: step.model }, authority, `step ${step.id} backend`)
+      ?? llmChoiceRefusal({ backend: step.fallbackBackend, model: step.fallbackModel }, authority, `step ${step.id} fallbackBackend`);
+    if (refusal) return refusal;
   }
   return null;
 }

@@ -79,6 +79,11 @@ export function revokeGooglePluginGrant(account: string, plugin: string): boolea
   return true;
 }
 
+/** Withdraws a plugin's grants on every account: it was uninstalled, or another package took its id. */
+export function dropGooglePluginGrantsOf(plugin: string): number {
+  return listGooglePluginGrants().filter((grant) => grant.plugin === plugin && revokeGooglePluginGrant(grant.account, plugin)).length;
+}
+
 /** Drops every grant of an account: it was disconnected. */
 export function dropGooglePluginGrants(account: string): void {
   for (const row of dbApi.pluginKvList(GOOGLE_PLUGIN_GRANTS_STORE, `${account}/`)) {

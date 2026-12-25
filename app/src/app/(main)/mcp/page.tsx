@@ -1,22 +1,10 @@
-import { McpClient } from './mcp-client';
-import { t } from '@/lib/i18n';
-import { applyRequestLocale } from '@/lib/locale-server';
+import { redirectToArea, type LegacySearchParams } from '@/lib/legacy-area-page';
 
-export const dynamic = 'force-dynamic';
-
-export default async function McpPage() {
-  await applyRequestLocale();
-  return (
-    <div className="relative z-[1] h-full overflow-auto px-7 pt-5 pb-8">
-      <h1 className="m-0 text-[11px] font-semibold uppercase tracking-[0.18em] text-muted-foreground">
-        {t('mcpPage.heading')}
-      </h1>
-      <div className="mt-1 flex flex-wrap items-baseline gap-3.5">
-        <div className="text-[22px] font-semibold -tracking-[0.01em]">
-          {t('mcpPage.headline')}
-        </div>
-      </div>
-      <McpClient />
-    </div>
-  );
+/**
+ * The former MCP page, now the Connectors space of Plugins; an OAuth return
+ * still lands here. `/mcp` is also the remote MCP endpoint: `proxy.ts` hands
+ * every request of an MCP client to it, only a browser's navigation gets here.
+ */
+export default async function McpPage(props: { searchParams: LegacySearchParams }) {
+  return redirectToArea('mcp', props.searchParams);
 }

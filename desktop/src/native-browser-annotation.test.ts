@@ -6,6 +6,7 @@ import { EventEmitter } from 'node:events';
 import { runInNewContext } from 'node:vm';
 import ts from 'typescript';
 import * as protocol from './native-browser-protocol.js';
+import { BrowserLaneQueue } from './native-browser-lane-queue.js';
 import { BrowserAccessibility } from './native-browser-accessibility.js';
 import { BrowserWaits } from './native-browser-wait.js';
 import * as credentials from './native-browser-credentials.js';
@@ -217,8 +218,9 @@ test('while the user annotates, the agent cannot move the page; the user can, an
 
 test('a command queued before annotate mode started is refused when it runs', { timeout: 2000 }, async () => {
   const { engine, profile, command, methods, close } = fixture();
-  let release!: () => void;
-  engine.queues.set(`${profile.id}:main`, { tail: new Promise<void>((resolve) => { release = resolve; }) });
+  const held = new BrowserLaneQueue();
+  const { done: release } = held.enter(() => 0);
+  engine.queues.set(`${profile.id}:main`, held);
   try {
     const queued = command('input', { event: { type: 'click', x: 1, y: 1 } });
     (profile as { annotation: unknown }).annotation = new annotator.AnnotationSession('tab-a');

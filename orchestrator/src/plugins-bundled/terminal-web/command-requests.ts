@@ -93,12 +93,12 @@ export function shellCommandOf(toolName: string, input: unknown): string | null 
   return command;
 }
 
-/** Whether the owner of a mission could open the web terminal to paste a command in. */
+/** Whether the account a mission acts for could open the web terminal to paste a command in. */
 export function ownerCanPaste(mission: MissionRow | undefined): boolean {
   // The module checked too, not only its setting: a permission card is answered
   // through `missions`, which stays mounted when the terminal module is off.
   if (!moduleActive('@timon/terminal-web')) return false;
-  const owner = mission?.owner_user_id ? dbApi.getUserById(mission.owner_user_id) : undefined;
+  const owner = mission && dbApi.missionAccount(mission.id);
   if (!owner || owner.status !== 'active' || !terminalWebEnabled()) return false;
   return userAllows(owner, dbApi.listPermissionsForUser(owner.id), TERMINAL_PERMISSION);
 }

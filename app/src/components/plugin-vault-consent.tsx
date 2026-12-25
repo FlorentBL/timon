@@ -32,7 +32,7 @@ export function PluginVaultConsent({
   onTick: (kind: 'secrets' | 'hosts', key: string, value: boolean) => void;
 }): React.ReactElement {
   return (
-    <div className="space-y-3 text-[12px] leading-relaxed" data-testid="vault-named">
+    <div className="space-y-3 text-[13px] leading-relaxed" data-testid="vault-named">
       <p className="m-0 font-medium">
         {t('pluginsPage.install.vault.title')}
         {/* The recipient the ticks below grant to, as the Secrets page names it. */}

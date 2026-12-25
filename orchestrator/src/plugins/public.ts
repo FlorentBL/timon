@@ -9,11 +9,13 @@
 import type { BundledModuleRow } from '../kernel/capabilities.js';
 import type { ModuleTier } from '../kernel/registry.js';
 import type { Bundle } from './bundles.js';
+import { pluginCategories, type PluginCategory } from './categories.js';
 import type { Cover } from './covers.js';
 import { bundledIconUrl } from './bundled-icons.js';
 import { BUNDLED_AUTHOR, bundledIdentity } from './bundled-identity.js';
 import type { PluginState, PluginStatus } from './loader.js';
-import type { PluginDictationEngineDecl, PluginKind, PluginMascotDecl, PluginSetting } from './manifest.js';
+import { sensitivePermissions, type PluginDictationEngineDecl, type PluginKind, type PluginMascotDecl, type PluginSetting } from './manifest.js';
+import type { PluginUpdateBadge } from './marketplace/update-source.js';
 
 export type PluginClientInfo = {
   url: string;
@@ -56,6 +58,17 @@ export type PluginPublic = {
   label: string | null;
   description: string | null;
   /**
+   * Where the gallery files it (`categories.ts`), never empty: the manifest's
+   * known slugs, else what its kind says, else `other`.
+   */
+  categories: PluginCategory[];
+  /** What the manifest asks for. Empty for a bundled module and for a refused package. */
+  permissions: string[];
+  /** Of `permissions`, the sensitive ones (`SENSITIVE_PLUGIN_PERMISSIONS`): the page says them first. */
+  sensitivePermissions: string[];
+  /** The hosts it says it contacts (`timon.http.hosts`); empty without `http:outbound`. */
+  httpHosts: string[];
+  /**
    * Third-party Ed25519 admission. `null` for a bundled module (trust is the
    * catalogue, not a signature). `false` when unsigned, even if developer
    * mode still loaded it.
@@ -83,6 +96,8 @@ export type PluginPublic = {
   screenshots: string[];
   /** URL of the served cover, `null` if the package does not ship one. */
   cover: string | null;
+  /** `#rrggbb` colours of the page's banner the manifest declares, `null` without a valid list. */
+  palette: string[] | null;
   /**
    * Gallery picto: the served `timon.icon` of a package, a `data:` URL for a
    * bundled module (`bundled-icons.ts`), `null` when there is none.
@@ -131,6 +146,12 @@ export type PluginPublic = {
    * refuse at save is never offered. `null` for any other plugin.
    */
   mascot: PluginMascotDecl | null;
+  /**
+   * A newer version of this plugin on the catalog, which this daemon can run
+   * (`@timon/marketplace`, CDC F-UPD-1). Absent when there is none, for a
+   * bundled module, and while the marketplace module is off.
+   */
+  update?: PluginUpdateBadge;
 };
 
 export function toPublicPlugin(
@@ -150,12 +171,17 @@ export function toPublicPlugin(
     kind: [...(manifest?.kind ?? [])],
     label: manifest?.label ?? null,
     description: manifest?.description ?? null,
+    categories: pluginCategories(manifest?.categories, manifest?.kind),
+    permissions: [...(manifest?.permissions ?? [])],
+    sensitivePermissions: sensitivePermissions(manifest?.permissions ?? []),
+    httpHosts: manifest?.permissions.includes('http:outbound') ? (manifest.http?.hosts ?? []).map(({ host }) => host) : [],
     author: manifest?.author ?? null,
     signed: status.signed,
     signature: status.signature ? { ...status.signature } : null,
     builtin: status.builtin === true,
     screenshots: (covers?.listStills?.(status.id) ?? []).map((c) => c.url),
     cover: covers?.get(status.id)?.url ?? null,
+    palette: manifest?.palette ? [...manifest.palette] : null,
     icon: covers?.getIcon?.(status.id)?.url ?? null,
     slots: [...(manifest?.client?.slots ?? [])],
     route: manifest?.route ?? null,
@@ -207,12 +233,17 @@ export function toPublicBundled(row: BundledModuleRow): PluginPublic {
     kind: [...identity.kind],
     label: null,
     description: null,
+    categories: pluginCategories([], identity.kind),
+    permissions: [],
+    sensitivePermissions: [],
+    httpHosts: [],
     author: BUNDLED_AUTHOR,
     signed: null,
     signature: null,
     builtin: false,
     screenshots: [],
     cover: null,
+    palette: null,
     icon: bundledIconUrl(row.id),
     slots: [...identity.slots],
     route: identity.route,

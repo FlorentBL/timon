@@ -350,7 +350,7 @@ export const tools = [
       'scope wins: global < project < role < agent. Writing the same skill, scope and target again replaces it. ' +
       'Agent scope: only an agent you orchestrate; a wider scope needs agents:privileged-config. ' +
       'From a mission, a skill whose `allowed-tools` the agent does not already hold is refused (403 with a reason), ' +
-      'at any scope: the user attaches it from the Agents or Skills page.',
+      'at any scope: the user attaches it from the Agents page or Marketplace → Skills.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -397,7 +397,7 @@ export const tools = [
       'Creates or replaces a skill (CLI `timon skill put`). `content` is the full SKILL.md, ' +
       'with its frontmatter (name, description). Attach it to an agent with skill_attach (or agent_update `skills`). ' +
       'From a mission: by id only, never a product skill (timon-task, timon-worktree, …), and no ' +
-      '`allowed_tools` (it pre-authorises tools: the user writes such a skill from the Skills page). ' +
+      '`allowed_tools` (it pre-authorises tools: the user writes such a skill from Marketplace → Skills). ' +
       '`create_only: true` never replaces: an id that already exists answers 409, pick another one.',
     inputSchema: {
       type: 'object',
@@ -418,7 +418,7 @@ export const tools = [
   {
     name: 'mcp_server_list',
     title: 'List MCP servers',
-    description: 'Lists the MCP servers declared in Timon (CLI `timon mcp list`), the ones agents can attach.',
+    description: 'Lists the MCP servers declared in Timon (CLI `timon mcp list`), the ones agents can attach. A server with `scope: "all"` is already given to every agent.',
     inputSchema: { type: 'object', properties: {} },
   },
   {
@@ -432,16 +432,20 @@ export const tools = [
     title: 'Declare an MCP server',
     description:
       'Creates or replaces an MCP server declaration (CLI `timon mcp put`). `config` is ' +
-      '`{ name?, description?, transport }`, transport being a stdio or http transport object. ' +
+      '`{ name?, description?, transport, scope? }`, transport being a stdio or http transport object. ' +
+      '`scope` is `agents` (default: each agent attaches it) or `all` (every agent gets it at its next launch, ' +
+      'except one naming it in `excluded_mcp_servers`); absent keeps the stored one. ' +
+      'A mission cannot set or keep `all` unless it runs in bypassPermissions with `agents:privileged-config`: ' +
+      'otherwise the user does it in the app. ' +
       'Attach it to an agent with agent_update `mcp_servers`. From a mission it needs `mcp:manage`; ' +
       'an http server (public http(s) url) is accepted; a stdio server (a command on the host) is never ' +
-      'declared or changed from a mission, the user does it from the MCP servers page; ' +
+      'declared or changed from a mission, the user does it from Marketplace → MCP connectors; ' +
       'the change of a server this agent did not declare needs `agents:privileged-config`, and ' +
       'servers Timon injects or account connectors are never writable. Secrets read back masked ' +
       '(`***`): send them back as is to keep the stored value.',
     inputSchema: {
       type: 'object',
-      properties: { id: { type: 'string' }, config: { type: 'object', description: '{ name?, description?, transport }' } },
+      properties: { id: { type: 'string' }, config: { type: 'object', description: '{ name?, description?, transport, scope? }' } },
       required: ['id', 'config'],
     },
   },
@@ -450,6 +454,18 @@ export const tools = [
     title: 'Delete an MCP server',
     description: 'Deletes a declared MCP server (CLI `timon mcp rm`). From a mission: needs `mcp:manage`, and a server this agent did not declare, or a stdio one, needs `agents:privileged-config`.',
     inputSchema: { type: 'object', properties: { id: { type: 'string' } }, required: ['id'] },
+  },
+  {
+    name: 'mcp_account_connectors',
+    title: 'Switch account connectors',
+    description:
+      'Reads the switch over the connectors the Claude account brings on its own (CLI `timon mcp account-connectors`): ' +
+      '`blocked` (default, no agent loads them), `allowed` or `removed` (blocked and listed nowhere), with the ones known. ' +
+      '`state` changes it: never from a mission, the user does it in Marketplace → MCP connectors.',
+    inputSchema: {
+      type: 'object',
+      properties: { state: { type: 'string', enum: ['blocked', 'allowed', 'removed'] } },
+    },
   },
 ];
 
@@ -608,5 +624,11 @@ export const handlers = {
   },
   async mcp_server_rm(args, { call }) {
     return await call('DELETE', `/api/mcp/${enc(args.id)}`);
+  },
+  async mcp_account_connectors(args, { call }) {
+    if (args.state) await call('PUT', '/api/settings/TIMON_ACCOUNT_CONNECTORS', { value: args.state });
+    const answer = await call('GET', '/api/mcp');
+    const connectors = (answer.servers ?? []).filter((s) => s.source === 'claude_ai').map((s) => ({ id: s.id, name: s.name }));
+    return { ...answer.account_connectors, connectors };
   },
 };

@@ -18,7 +18,7 @@ import {
   type Clock, type ScheduleDraft, type ScheduleMode, type ScheduleProblem,
 } from './schedule';
 
-export const PICKER_INPUT = 'h-9 rounded-lg bg-background px-2.5 text-[13px] outline-none ring-1 ring-border [@media_(pointer:coarse)]:text-[16px] focus-visible:ring-primary';
+export const PICKER_INPUT = 'h-9 rounded-lg bg-field-page px-2.5 text-[13px] outline-none ring-1 ring-border [@media_(pointer:coarse)]:text-[16px] focus-visible:ring-primary';
 /** Monday first, as a week is read where the interface is used most; Sunday is 0. */
 const WEEK = [1, 2, 3, 4, 5, 6, 0];
 

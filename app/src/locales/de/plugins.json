@@ -147,7 +147,7 @@
         "description": "Dein Konto, seine Sitzungen und der Anmeldebildschirm."
       },
       "@timon/plugins": {
-        "label": "Plugin-Galerie",
+        "label": "Marketplace",
         "description": "Listet mitgelieferte Module und Pakete Dritter auf und schreibt ihren An/Aus-Zustand."
       },
       "@timon/secrets-vault": {
@@ -290,6 +290,10 @@
         "label": "Videofabrik",
         "description": "Rendert Videos aus einem Standbild und einem Prompt."
       },
+      "@timon/marketplace": {
+        "label": "Plugin-Katalog",
+        "description": "Durchsucht den von Timon signierten Online-Katalog der Plugins auf timon-ai.com und hält ihn offline bereit. Ausgeschaltet kontaktiert nichts die Website, und der Marketplace zeigt nur die installierten Plugins."
+      },
       "@timon/telemetry": {
         "label": "Nutzungsstatistik",
         "description": "Sendet anonyme Nutzungsstatistiken an das Timon-Team: welche Funktionen genutzt werden, wie Turns verlaufen, wo die Einrichtung stockt. Nie deine Inhalte, Namen oder Pfade. Lässt sich in den Datenschutzeinstellungen ausschalten."
@@ -329,11 +333,9 @@
     },
     "install": {
       "sectionLabel": "Plugin installieren",
-      "button": "Plugin installieren",
       "reading": "Wird gelesen…",
       "pickFolder": "Plugin-Ordner wählen…",
       "pickArchive": "Plugin-Archiv wählen (.tgz oder .zip)…",
-      "hintDesktop": "Ein Plugin-Ordner oder sein .tgz- oder .zip-Archiv. Du siehst seine Details, bevor etwas installiert wird.",
       "available": "Im Plugin-Ordner gefunden, nicht installiert ({count})",
       "previewFailed": "Dieses Plugin konnte nicht gelesen werden",
       "pickerFailed": "Die Dateiauswahl konnte nicht geöffnet werden.",
@@ -358,7 +360,6 @@
       },
       "alreadyInstalled": "Version {version} ist bereits installiert. Die Installation ersetzt sie.",
       "replacesPackage": "Diese ID gehörte zu {pkg}, einem anderen, nicht mehr installierten Paket. Die Installation dieses Pakets entzieht, was {pkg} gewährt wurde: Tresor-Geheimnisse, geöffnete Hosts, Freigaben. Seine Einstellungen und gespeicherten Daten werden gelöscht (geheime Einstellungen müssen neu eingegeben werden), und sein Datenordner kommt in den Papierkorb. Benutzerverbindungen gehen zurück in die Freigabe, und ihre Schlüssel werden gelöscht.",
-      "updatesUnsigned": "Update von einer unsignierten Kopie dieses Pakets: Daten, Einstellungen und Gewährungen bleiben erhalten.",
       "childReplacesPackage": "{id}, das dieses Paketbündel mitbringt, übernimmt eine ID, die zu {pkg} gehörte, einem anderen, nicht mehr installierten Paket. Die Installation entzieht, was {pkg} gewährt wurde: Tresor-Geheimnisse, geöffnete Hosts, Freigaben. Seine Einstellungen und gespeicherten Daten werden gelöscht (geheime Einstellungen müssen neu eingegeben werden), und sein Datenordner kommt in den Papierkorb. Benutzerverbindungen gehen zurück in die Freigabe, und ihre Schlüssel werden gelöscht.",
       "childrenAccess": {
         "title": "Die Plugins, die dieses Bündel mitbringt",
@@ -448,12 +449,12 @@
         "refused": "Dieses Programm darf nie von einem Plugin ausgeführt werden.",
         "not-provider": "Dieses Plugin ist kein Anbieter.",
         "not-grantable": "Ein angekreuztes Geheimnis kann über dieses Blatt nicht gewährt werden.",
-        "conflict": "Der Tresor hat die Gewährung abgelehnt: Ein Geheimnis dieses Namens ist dort bereits gewährt. Kläre das auf der Seite Geheimnisse."
+        "conflict": "Der Tresor hat die Gewährung abgelehnt: Ein Geheimnis dieses Namens ist dort bereits gewährt. Kläre das auf der Seite Geheimnisse.",
+        "unreviewed-acknowledgement-required": "Dieses Plugin wurde von niemandem geprüft und fordert sensible Berechtigungen an: Akzeptiere sie zuerst im Installationsdialog."
       },
       "pickFolderRemote": "Plugin-Ordner auf dem verbundenen Rechner wählen…",
       "pickArchiveRemote": "Plugin-Archiv auf dem verbundenen Rechner wählen…",
-      "uploadArchive": "Archiv von diesem Computer senden…",
-      "hintRemote": "Ein Plugin-Ordner oder sein .tgz- oder .zip-Archiv auf dem Rechner, mit dem dieses Fenster verbunden ist, oder ein von diesem Computer gesendetes Archiv. Du siehst seine Details, bevor etwas installiert wird."
+      "uploadArchive": "Archiv von diesem Computer senden…"
     },
     "spawn": {
       "title": "Missionen starten",
@@ -497,7 +498,6 @@
       "removeFailed": "Die Installation konnte nicht entfernt werden: {reason}",
       "trashFailed": "{count, plural, one {Dieser Agent konnte} other {Diese Agenten konnten}} nicht in den Papierkorb: {names}",
       "members": "Team",
-      "insertsNone": "nichts: Ein Team-Paket erstellt nur Agenten",
       "cardLine": "{names} · {count, plural, =0 {noch nicht eingerichtet} one {in # Projekt} other {in # Projekten}}",
       "from": "Aus {name} {version}",
       "fromDetail": "von {name} · installiert am {date}",
@@ -505,7 +505,7 @@
       "pickTitle": "Bereits installierte Teams",
       "pickDescription": "Wählen Sie ein aktiviertes Team-Paket. Vor dem letzten Schritt des Assistenten wird nichts installiert.",
       "pickEmpty": "Kein Team-Paket ist aktiviert.",
-      "pickBrowse": "Eines in Plugins finden",
+      "pickBrowse": "Eines im Marketplace finden",
       "pickLine": "{count, plural, one {# Agent} other {# Agenten}} · {installed, plural, =0 {noch nicht eingerichtet} one {in # Projekt} other {in # Projekten}}",
       "roles": "Rollen",
       "rolesHint": "in einem neuen Projekt gesetzt, das das Team anlegt",
@@ -520,6 +520,95 @@
         "doc": "Dokumentation",
         "chore": "Kleinaufgaben"
       }
+    },
+    "catalog": {
+      "publisher": "Veröffentlicht von {publisher}",
+      "trust": {
+        "official": "Offiziell",
+        "verified": "Verifiziert",
+        "community": "Community"
+      },
+      "trustHint": {
+        "official": "Vom Timon-Team entwickelt.",
+        "verified": "Eine Person hat den Code gelesen, und die Identität des Herausgebers wurde geprüft.",
+        "community": "Nur automatische Prüfungen: Den Code hat noch niemand gelesen."
+      },
+      "disclaimerTitle": {
+        "official": "Plugin von Timon",
+        "verified": "Plugin eines Drittanbieters, geprüft",
+        "community": "Nicht verifiziert"
+      },
+      "disclaimer": {
+        "official": "Vom Timon-Team entwickelt. Nach der Installation läuft es in Timon mit den Rechten deines Kontos.",
+        "verified": "Eine Person hat dieses Plugin vor der Aufnahme in den Katalog geprüft, aber Timon garantiert nicht, was es tut. Nach der Installation läuft es in Timon mit den Rechten deines Kontos.",
+        "community": "Timon hat dieses Plugin automatisch geprüft und signiert, aber niemand bei Timon hat seinen Code gelesen. Nach der Installation läuft es in Timon mit den Rechten deines Kontos. Installiere nur Plugins von Autoren, denen du vertraust."
+      },
+      "unverifiedChild": "Ein Plugin, das dieses Paket mitbringt, ist nicht verifiziert: von Timon automatisch geprüft und signiert, aber von niemandem gelesen.",
+      "unreviewedRisk": {
+        "title": "Sensible Berechtigungen, die niemand geprüft hat",
+        "body": "Niemand bei Timon hat diesen Code gelesen, und doch fordert er Berechtigungen an, die auf deine Arbeit einwirken, statt sie nur zu lesen:",
+        "accept": "Ich habe diese Berechtigungen gelesen und erteile sie einem Plugin, das niemand geprüft hat"
+      },
+      "permissionsTitle": "Was es darf",
+      "permissionsNone": "Nichts über seine eigene Oberfläche hinaus.",
+      "sensitive": "(sensibel)",
+      "permission": {
+        "httpOutbound": "Auf das Internet zugreifen",
+        "httpPublic": "Seiten öffnen, die jeder ohne Anmeldung erreicht",
+        "httpPublicImages": "Bilder von öffentlichen Adressen anzeigen",
+        "hostExec": "Programme auf diesem Computer ausführen",
+        "mcpIssue": "Agenten Zugriff auf die Werkzeuge von Timon geben",
+        "mcpAttach": "Darum bitten, seine MCP-Server mit deinen Agenten zu verbinden",
+        "accountsActFor": "Für ein Konto handeln, das dem zustimmt, auch wenn niemand angemeldet ist",
+        "membershipSource": "Entscheiden, wer jedes Projekt erreichen kann",
+        "missions": "Agentenmissionen starten, lesen oder lenken",
+        "kanban": "Kanban-Aufgaben lesen oder ändern",
+        "todos": "Die TO-DO-Liste lesen oder ändern",
+        "triggers": "Trigger lesen, ändern oder auslösen",
+        "routines": "Routinen lesen oder ändern",
+        "pipelines": "Pipelines lesen, ändern oder ausführen",
+        "notify": "Dir Benachrichtigungen senden",
+        "storage": "Eigene Daten auf diesem Computer speichern",
+        "settings": "Eigene Einstellungen haben",
+        "secrets": "Geheimnisse aus dem Tresor verwenden",
+        "accounts": "Konten lesen oder verwalten",
+        "plugins": "Andere Plugins lesen oder verwalten",
+        "system": "Zustand und Protokolle von Timon lesen",
+        "backup": "Sicherungen lesen oder verwalten",
+        "browser": "Den integrierten Browser verwenden",
+        "docs": "Die Dokumentation von Timon lesen",
+        "license": "Die Lizenz lesen",
+        "users": "Die Benutzerliste lesen",
+        "events": "Ereignisse von Timon empfangen oder veröffentlichen",
+        "realtime": "Live-Aktualisierungen an die Oberfläche senden",
+        "usage": "Verbrauch lesen oder erfassen",
+        "backends": "KI-Anbieter lesen oder hinzufügen",
+        "workflows": "Workflows lesen oder ausführen",
+        "transports": "Einen Weg zur Nachrichtenübermittlung hinzufügen",
+        "connections": "Verbindungen zu externen Diensten lesen oder verwalten",
+        "webhooks": "Aufrufe externer Dienste empfangen",
+        "agents": "Agenten lesen oder verwalten",
+        "messages": "Nachrichten zwischen Agenten lesen oder senden",
+        "skills": "Skills lesen oder ändern",
+        "mcpServers": "MCP-Server lesen oder ändern",
+        "uiDocuments": "Dokumente im Chat lesen oder anzeigen",
+        "questions": "Fragen lesen oder beantworten",
+        "notifications": "Benachrichtigungen lesen oder ändern",
+        "memory": "Das Gedächtnis der Agenten lesen oder ändern",
+        "projects": "Projekte lesen oder verwalten",
+        "series": "Aufgabenserien lesen oder verwalten",
+        "worktrees": "Worktrees lesen oder verwalten",
+        "layout": "Layouts der Oberfläche lesen oder vorschlagen",
+        "chat": "Medien oder Befehle zum Chat hinzufügen",
+        "onboarding": "Deine Antworten aus der Einrichtung lesen",
+        "dictation": "Eine Diktier-Engine bereitstellen",
+        "forge": "Änderungen auf Code-Plattformen lesen oder vorschlagen",
+        "google": "Deine Google-Verbindung verwenden"
+      }
+    },
+    "discover": {
+      "updateAdds": "Update von {from} auf {to}. Diese Version verlangt mehr, als bisher erlaubt wurde: {list}.",
+      "updateAddsNothing": "Update von {from} auf {to}. Es verlangt nichts über das bisher Erlaubte hinaus."
     }
   },
   "providersSettings": {

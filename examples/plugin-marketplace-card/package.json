@@ -1,0 +1,27 @@
+{
+  "name": "@timon-ai/plugin-marketplace-card",
+  "version": "0.1.0",
+  "license": "MIT",
+  "private": true,
+  "type": "module",
+  "exports": { "./client": "./lib/client.js" },
+  "files": ["lib", "README.md", "SIGNATURE"],
+  "devDependencies": {
+    "@timon-ai/sdk": "^0.38.0"
+  },
+  "timon": {
+    "id": "example-marketplace-card",
+    "apiVersion": 38,
+    "kind": "behavior",
+    "label": "Compact catalog cards",
+    "description": "Redraws the cards of the plugin catalog as one compact row each, and adds a block to a plugin's page that sums up what it asks for.",
+    "permissions": [],
+    "client": {
+      "slots": ["marketplace.card", "marketplace.plugin.section"],
+      "external": ["react", "@timon/ui"],
+      "mode": "esm"
+    },
+    "settings": [],
+    "license": { "required": false }
+  }
+}

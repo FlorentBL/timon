@@ -393,7 +393,7 @@ function ProjectForm({ values, errors, workspaces, creating, disabled, onType, o
   const auto = isAutoColor(values);
 
   return (
-    <div className="flex flex-col gap-3 rounded-xl bg-muted p-3" data-project-form={creating ? 'create' : 'edit'}>
+    <div className="flex flex-col gap-3 rounded-xl bg-panel p-3" data-project-form={creating ? 'create' : 'edit'}>
       <Field field="icon" label={t('projectsPage.logo')} error={errors.icon}>
         <LogoField
           value={values.icon}

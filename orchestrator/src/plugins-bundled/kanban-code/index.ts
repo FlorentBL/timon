@@ -17,6 +17,7 @@ import {
   reconcileMissingChangesRequested,
   reconcileMissingMerges,
   reconcileMissingReviews,
+  reconcileMissingUserSteps,
 } from '../../verification-loop.js';
 
 export const manifest: ModuleManifest = {
@@ -69,6 +70,12 @@ export function apply(ctx: Context): void {
     invariant: 'Every DONE review with verdict `changes_requested` in a verification chain has a code iteration N+1 on that chain (unless the iteration cap is reached).',
     cadence: 'both',
     run: reconcileMissingChangesRequested,
+  }));
+  ctx.effect(() => registerReconcileRule({
+    name: 'user-pipeline-step-missing',
+    invariant: 'Every DONE step of a chain that follows a user pipeline has the next step its definition names (unless it waits for a person, or its root is BLOCKED).',
+    cadence: 'both',
+    run: reconcileMissingUserSteps,
   }));
   ctx.effect(() => registerReconcileRule({
     name: 'librarian-config',

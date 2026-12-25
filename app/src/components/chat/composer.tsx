@@ -393,12 +393,13 @@ function ChatComposer() {
     ? i18n('gptLive.start')
     : gptLive.state === 'connecting'
       ? i18n('gptLive.connecting')
-      : gptLive.state === 'closing'
-        ? i18n('gptLive.closing')
-        : `${i18n('gptLive.live')} · ${i18n('gptLive.stop')}`;
+      : `${i18n('gptLive.live')} · ${i18n('gptLive.stop')}`;
+  // During a call the composer recedes behind the sphere, unless something is
+  // being written in it (globals.css holds the focus and pointer cases).
+  const voiceCall = !liveOn ? undefined : hasDraft || reply || recording || dragging ? 'writing' : 'quiet';
 
   return (
-    <div data-composer-dock="" data-send-ready={canSend ? 'true' : 'false'} className={cn(
+    <div data-composer-dock="" data-send-ready={canSend ? 'true' : 'false'} data-voice-call={voiceCall} className={cn(
       // shrink-0: without this, a height-constrained flex-col (short
       // viewport) clipped the composer — and with it the small
       // decorative strip, pushed out of view below the fold. Only
@@ -448,6 +449,7 @@ function ChatComposer() {
           const files = Array.from(e.dataTransfer.files ?? []);
           if (files.length) await addAnyFiles(files);
         }}
+        data-voice-surface={dense ? undefined : ''}
         className={cn(
         "relative z-10 transition-colors",
         dense
@@ -646,6 +648,7 @@ function ChatComposer() {
         onSelect={(e) => setCaret(e.currentTarget.selectionStart)}
         placeholder={workingPlaceholder}
         rows={1}
+        data-voice-fade=""
         className="w-full resize-none overscroll-contain border-0 bg-transparent px-1 py-2 text-[13.5px] leading-relaxed text-foreground outline-none placeholder:text-muted-foreground/70 [@media_(pointer:coarse)]:text-[16px]"
         style={{ minHeight: 24, maxHeight: COMPOSER_MAX_HEIGHT }}
       />
@@ -674,7 +677,7 @@ function ChatComposer() {
         onReasoningEffort={applyReasoningEffort}
         onOpenLlm={() => setLlmOpen(true)}
       />
-      <div className="flex shrink-0 items-center gap-0.5">
+      <div data-voice-actions="" className="flex shrink-0 items-center gap-0.5">
         {recording && (
           <div
             className="mr-1 flex h-8 items-center gap-2 rounded-full bg-destructive/10 px-2.5 text-xs font-medium text-destructive"
@@ -743,9 +746,9 @@ function ChatComposer() {
           <button
             type="button"
             onClick={gptLive.toggle}
-            disabled={gptLive.state === 'closing'}
+            data-voice-keep=""
             className={cn(
-              'relative grid size-8 place-items-center rounded-full transition-colors disabled:opacity-60',
+              'relative grid size-8 place-items-center rounded-full transition-colors',
               liveOn
                 ? 'bg-primary/15 text-primary'
                 : 'text-muted-foreground hover:bg-foreground/[0.07] hover:text-foreground',
@@ -754,7 +757,7 @@ function ChatComposer() {
             aria-label={gptLiveLabel}
             aria-pressed={liveOn}
           >
-            {gptLive.state === 'connecting' || gptLive.state === 'closing'
+            {gptLive.state === 'connecting'
               ? <Loader2 className="size-4 animate-spin" />
               : <AudioLines className={cn('size-4', gptLive.state === 'live' && 'motion-safe:animate-pulse')} />}
           </button>
@@ -1174,7 +1177,7 @@ function ComposerHeader({
       sides && 'relative z-0 -mb-3 flex items-start gap-1',
     )}>
       {sides && <div className="flex shrink-0 gap-1 pt-0.5">{columnToggles.left}</div>}
-      <div className={cn(
+      <div data-voice-fade="" className={cn(
         'group/composer-bar relative z-0 flex items-center justify-between gap-2 tabular-nums text-muted-foreground',
         compact
           ? 'px-1 pb-1 pt-0.5 text-[9.5px]'
@@ -1312,7 +1315,7 @@ function ComposerSettingsPills({
   }
 
   return (
-    <div className="flex min-w-0 items-center gap-1.5">
+    <div data-voice-fade="" className="flex min-w-0 items-center gap-1.5">
       {appearance.showModel && (
         <LlmMenu
           backend={effBackend}
@@ -1523,7 +1526,7 @@ const UsageStrip = memo(function UsageStrip({
   const providers = useProviderAccess();
   if (accountUsage?.kind === 'disconnected' || accountUsage?.kind === 'error') {
     return (
-      <div className={cn(
+      <div data-voice-fade="" className={cn(
         'relative z-0 -mt-2 shrink-0 overflow-x-auto rounded-b-xl bg-card px-3 pb-1 pt-2.5 text-[10px] tabular-nums shadow-md scrollbar-none',
         !wide && 'mx-auto max-w-[calc(var(--chat-col,780px)+48px)]',
       )}>
@@ -1547,7 +1550,7 @@ const UsageStrip = memo(function UsageStrip({
   };
 
   return (
-    <div className={cn(
+    <div data-voice-fade="" className={cn(
       'relative z-0 -mt-2 flex shrink-0 items-center justify-center gap-x-4 gap-y-1 overflow-x-auto whitespace-nowrap rounded-b-xl bg-card px-3 pb-1 pt-2.5 text-[10px] tabular-nums text-muted-foreground shadow-md scrollbar-none',
       !wide && 'mx-auto max-w-[calc(var(--chat-col,780px)+48px)]',
     )}>

@@ -5,7 +5,7 @@ import { toast } from 'sonner';
 import { t } from '@/lib/i18n';
 import { onAccountChange } from '@/lib/account-change';
 import {
-  readPlanPresets, removePlanPreset, renamePlanPreset, upsertPlanPreset,
+  presetBody, readPlanPresets, removePlanPreset, renamePlanPreset, upsertPlanPreset,
   type PlanPreset, type PlanPresetRoles,
 } from '@/lib/plan-presets';
 
@@ -88,7 +88,7 @@ function write(presets: PlanPreset[]): void {
       const r = await fetch(ENDPOINT, {
         method: 'PUT',
         headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ presets: presets.map(({ id, name, roles }) => ({ id, name, roles })) }),
+        body: JSON.stringify({ presets: presets.map(presetBody) }),
       });
       stored = r.ok ? readPlanPresets(await r.json()) : null;
     } catch {
@@ -110,13 +110,14 @@ function newPresetId(): string {
 }
 
 /**
- * Save `roles` under `name`, replacing a preset of the same name (without
- * case). False when nothing is sent: the list is not read yet, the name is
- * empty or too long, no role is set, or the ceiling is reached.
+ * Save `roles` under `name`, with the pipeline they were chosen for, replacing
+ * a preset of the same name (without case). False when nothing is sent: the
+ * list is not read yet, the name is empty or too long, no role is set, or the
+ * ceiling is reached.
  */
-export function savePlanPreset(name: string, roles: PlanPresetRoles): boolean {
+export function savePlanPreset(name: string, roles: PlanPresetRoles, pipeline?: string): boolean {
   if (!state.ready) return false;
-  const next = upsertPlanPreset(state.presets, name, roles, newPresetId);
+  const next = upsertPlanPreset(state.presets, name, roles, newPresetId, Date.now(), pipeline);
   if (!next) return false;
   write(next);
   return true;
@@ -170,7 +171,7 @@ export function usePlanPresets(): {
   presets: readonly PlanPreset[];
   /** The stored list has been read; until then nothing can be saved. */
   ready: boolean;
-  save: (name: string, roles: PlanPresetRoles) => boolean;
+  save: (name: string, roles: PlanPresetRoles, pipeline?: string) => boolean;
   rename: (id: string, name: string) => boolean;
   remove: (id: string) => void;
 } {

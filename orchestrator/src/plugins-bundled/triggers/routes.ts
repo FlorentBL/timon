@@ -902,6 +902,18 @@ export function registerRoutes(app: Router, options: { listensOnLoopback?: () =>
     const trigger = strict
       ? { ...parsed, actions: parsed.actions.map((action) => (action.type === 'task' ? { ...action, strict_agent: true } : action)) }
       : parsed;
+    // A real run hands the routine's extras to its task. A routine that is on
+    // is what a person left on; one that is off may be an agent's own rewrite
+    // (an edit switches it off), so an agent's run of it is held to the rule of
+    // a save. After `callerMayRun`: a refused caller learns nothing more.
+    if (routine && routine.enabled !== 1 && body.data.execute && !callerMayRun(req, trigger.actions)) {
+      const extras = routineTaskExtras(routine);
+      const target = (() => { try { return loadConfig(routine.agent_name); } catch { return null; } })();
+      const widening = spawnWideningDenied(req, {
+        extra_skills: extras.extraSkills, extra_mcp_servers: extras.extraMcpServers, extra_allowed_tools: extras.extraAllowedTools,
+      }, target, routine.agent_name);
+      if (widening) { rejectOverride(req, res, 'routine.override_denied', `agent:${routine.agent_name}`, widening); return; }
+    }
     const done = runTriggerTest<Refusal>(trigger, body.data, () => {
       const denied = callerMayRun(req, trigger.actions);
       if (denied || !strict || !routine) return denied;

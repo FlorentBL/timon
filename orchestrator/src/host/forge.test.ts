@@ -241,15 +241,18 @@ test('the checks of our pull request carry its merge state, labels and closing i
     state: 'OPEN', isDraft: false, mergeable: 'MERGEABLE', reviewDecision: 'REVIEW_REQUIRED', mergeStateStatus: 'DIRTY',
     title: 't', body: 'b', statusCheckRollup: [], labels: [{ name: 'accepted', color: '0e8a16' }],
     closingIssuesReferences: [{ number: 9, url: 'https://github.com/a/b/issues/9', repository: { name: 'b', owner: { login: 'a' } } }],
+    headRefOid: 'c'.repeat(40),
   }));
   assert.equal(view?.mergeStateStatus, 'dirty');
+  assert.equal(view?.headSha, 'c'.repeat(40), 'the head these checks describe');
   assert.deepEqual(view?.labels, [{ name: 'accepted', color: '0e8a16' }]);
   assert.deepEqual(view?.closingIssues, [{ repo: 'a/b', number: 9, url: 'https://github.com/a/b/issues/9' }]);
   const { run, calls } = recorder({ stdout: JSON.stringify({ state: 'OPEN' }) });
   const out = await githubForge(null, { gh: run }).pullRequestChecks('a/b', 9);
   assert.ok(out.ok);
   assert.equal(out.view.mergeStateStatus, 'unknown');
-  assert.match(calls[0]!.args.join(' '), /--json=.*mergeStateStatus.*closingIssuesReferences/);
+  assert.equal(out.view.headSha, null, 'a head the forge did not give is unknown');
+  assert.match(calls[0]!.args.join(' '), /--json=.*mergeStateStatus.*closingIssuesReferences,headRefOid/);
 });
 
 /** A gh that refuses `refuse` with `stderr` while it is asked, and answers `{state:'OPEN'}` once it is not. */

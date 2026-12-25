@@ -24,7 +24,7 @@ import {
 } from '@/lib/machines/computer-sharing';
 
 const POLL_MS = 5_000;
-const INPUT = 'h-7 min-w-0 flex-1 rounded-md border border-border bg-background px-2 text-[12px] [@media_(pointer:coarse)]:text-[16px]';
+const INPUT = 'h-7 min-w-0 flex-1 rounded-md border border-border bg-field-page px-2 text-[12px] [@media_(pointer:coarse)]:text-[16px]';
 
 const MODE_LABELS: Record<ComputerAppMode, string> = {
   foreground: 'machines.sharing.modeForeground', virtual: 'machines.sharing.modeVirtual', background: 'machines.sharing.modeBackground',

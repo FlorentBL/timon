@@ -273,6 +273,9 @@ export type PullRequestChecks = {
   checks: PullRequestCheck[];
   labels: ForgeLabel[];
   closingIssues: IssueReference[];
+  /** The commit the pull request ends on when the forge answered: what these
+   *  checks and this review describe. Null when the forge did not say. */
+  headSha: string | null;
   /** The fields the account or `gh` could not read, left empty above:
    *  `statusCheckRollup` unreadable is not a pull request without checks. */
   unreadable?: OptionalPullField[];
@@ -807,7 +810,7 @@ function checkOf(item: unknown): PullRequestCheck | null {
 
 /** The answer of `gh pr view --json state,isDraft,mergeable,reviewDecision,
  *  mergeStateStatus,title,body,statusCheckRollup,labels,
- *  closingIssuesReferences`, or null when it is not what gh prints. */
+ *  closingIssuesReferences,headRefOid`, or null when it is not what gh prints. */
 export function parsePullRequestChecks(stdout: string): PullRequestChecks | null {
   let parsed: unknown;
   try { parsed = JSON.parse(stdout); } catch { return null; }
@@ -834,6 +837,7 @@ export function parsePullRequestChecks(stdout: string): PullRequestChecks | null
     mergeStateStatus: MergeStateSchema.parse(o.mergeStateStatus),
     labels: itemsOf(o.labels, LabelSchema, LABEL_LIMIT),
     closingIssues: itemsOf(o.closingIssuesReferences, IssueReferenceSchema, CLOSING_ISSUE_LIMIT),
+    headSha: typeof o.headRefOid === 'string' && COMMIT_SHA.test(o.headRefOid) ? o.headRefOid : null,
   };
 }
 
@@ -1156,7 +1160,7 @@ const PULL_SUMMARY_FIELDS = ['number', 'title', 'author', 'url', 'isDraft', 'upd
 
 /** What `gh pr view --json` is asked for a pull request's checks. */
 const PULL_CHECKS_FIELDS = ['state', 'isDraft', 'mergeable', 'reviewDecision', 'mergeStateStatus', 'title', 'body',
-  'statusCheckRollup', 'labels', 'closingIssuesReferences'];
+  'statusCheckRollup', 'labels', 'closingIssuesReferences', 'headRefOid'];
 
 /** What `gh pr view --json` is asked for a pull request's branch. */
 const PULL_BRANCH_FIELDS = 'state,isDraft,baseRefName,headRefName,headRefOid,headRepository,headRepositoryOwner,'

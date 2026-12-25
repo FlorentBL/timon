@@ -12,7 +12,11 @@ import { randomUUID } from 'node:crypto';
 import { TIMON_HOME } from '../paths.js';
 import { MCP_DIR } from '../mcp.js';
 import { mountOfficialProviders, buildUnderSeal } from '../../tests/helpers/official-providers.js';
+import { setSetting } from '../settings.js';
 import type { BuildSpawnOpts } from './types.js';
+
+// The agent's own settings are what is under test: the global switch leaves them in charge.
+setSetting('TIMON_ACCOUNT_CONNECTORS', 'allowed');
 
 mkdirSync(MCP_DIR, { recursive: true });
 for (const [id, key] of [['ext-claude.ai-notion', 'claude.ai Notion'], ['ext-claude.ai-nexlev', 'claude.ai NexLev']] as const) {

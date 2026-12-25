@@ -19,14 +19,18 @@
  * the `branch` integration mode: the branch is cut from the project's local
  * target, the job's ideas wait in `partial`, and the last task merges the
  * branch into that target on this machine (`--landing local`), or nothing does.
- * What was chosen is recorded for the series (`series_landing`): the
- * dispatcher and `timon pr branch` read it. Without a choice, a project that
- * merges locally gets null: the plan stays what it was.
+ * What was chosen is recorded for the job's branch (`series_branch_landing`, one row
+ * per branch of the series): the dispatcher and `timon pr branch` read it.
+ * Without a choice, a project that merges locally gets null: the plan stays
+ * what it was. A plan whose pipelines land differently resolves one landing
+ * per pipeline (`permissions.ts`): a pipeline's own landing may ask for a job
+ * branch (`jobBranch`), and a further pipeline's branch adds its id (`suffix`).
  */
 import { loadConfig } from './agent-config.js';
 import { registeredProjects } from './browser-project.js';
 import { dbApi, type SeriesPlanLandingRecord } from './db.js';
 import { integrationBranchName, integrationBranchRefusal, localBaseRef } from './git-integration.js';
+import { githubRepoFromUrl } from './host/forge.js';
 import { integrationBaseRef, readProjectIntegration, type ProjectIntegration } from './project-integration.js';
 import { listRepoBranches, repoBranchExists, type RepoBranch } from './repo-branches.js';
 import { planBranchChoice, type SeriesPlanAnswer, type SeriesPlanLanding } from './series-plan.js';
@@ -45,12 +49,17 @@ export type PlanLanding = SeriesPlanLanding & {
   project: string;
   /** `feat/`: shown before the field, never asked again. */
   prefix: string;
+  /** The job lands through a pull request because its pipeline opens one
+   *  (`open_pr`), in a project whose own setting merges locally. */
+  forced: boolean;
   /** `branch` is the branch of the series' job still under way, offered
    *  first so that a plan opened again carries on with it; any other name
    *  starts a new job. */
   continues: boolean;
   /** Why the proposed name cannot be used; `branch` then holds it as typed. */
   refusal?: string;
+  /** Why the project cannot open the pull request the pipeline asks for. */
+  forgeRefusal?: string;
   /** The project's own setting. */
   projectMode: 'pr' | 'local';
   /** The tasks' `integration_mode`. */
@@ -164,6 +173,31 @@ export function checkPlanBranch(
   return { ok: true, branch: free };
 }
 
+/**
+ * Why the project cannot open a job's pull request, naming the setting to
+ * fill, or null: what `pr-open.ts` needs of the setting beyond its mode. A
+ * pipeline that opens a pull request (`open_pr`) is refused when it is
+ * planned rather than at the end of the job.
+ */
+export function pullRequestForgeRefusal(slug: string, setting: ProjectIntegration): string | null {
+  const how = `\`timon project set-integration ${slug}\``;
+  if (setting.forge !== 'github') {
+    return `project ${slug} names a forge Timon cannot open pull requests on: set its integration setting \`forge\` to github with ${how}`;
+  }
+  if (!setting.account) {
+    return `project ${slug} names no GitHub account to open pull requests as: fill its integration setting \`account\` with ${how}`;
+  }
+  if (!setting.remote_url) {
+    return `project ${slug} names no push URL for its remote: fill its integration setting \`remote_url\` with ${how}`;
+  }
+  // The same reading as the opening (`pr-open.ts`): a local path or another
+  // host is refused now, not once the job ran.
+  if (!githubRepoFromUrl(setting.remote_url)) {
+    return `project ${slug} has a push URL that names no GitHub repository (owner/name): set its integration setting \`remote_url\` to the repository's GitHub URL with ${how}`;
+  }
+  return null;
+}
+
 /** The project's setting when it lands through pull requests, with its repository. */
 export function prLandingSetting(slug: string, cwd?: string | null): {
   setting: ProjectIntegration; repo: string | null;
@@ -193,13 +227,33 @@ export function landingSetting(slug: string, cwd?: string | null): {
  * job after job in one series: a branch whose tasks are all done belongs to an
  * earlier job, and the next plan names its own. The latest job comes first.
  */
-function seriesBranch(seriesId: string | null | undefined, slug: string, repo: string | null): string | null {
+function seriesBranch(
+  seriesId: string | null | undefined, slug: string, repo: string | null, pipeline?: string, several = false,
+): string | null {
   if (!seriesId) return null;
   const tasks = dbApi.listTasksBySeries(seriesId);
+  const records = dbApi.listSeriesPlanLandings(seriesId);
+  // Once a plan of the series gives its pipelines branches of their own, a
+  // pipeline goes on with the branch its own parts started on, never with
+  // another pipeline's. Before that, the series had one job at a time.
+  const perPipeline = pipeline !== undefined && (several || records.some((r) => r.pipeline));
+  const ours = (branch: string): boolean => !perPipeline || tasks.some((t) =>
+    t.base_branch === branch && !t.parent_task_id && !t.landing && (t.pipeline ?? 'full') === pipeline);
   const underWay = (branch: string): boolean =>
-    tasks.some((t) => t.base_branch === branch && t.status !== 'DONE');
-  const planned = dbApi.getSeriesPlanLanding(seriesId);
-  if (planned && (planned.project === slug || (repo !== null && planned.repo === repo)) && underWay(planned.branch)) {
+    tasks.some((t) => t.base_branch === branch && t.status !== 'DONE') && ours(branch);
+  // A pipeline's own branch has not landed while its finishing task is still
+  // to be created (a bloc of it waited) and nothing merged or closed it: its
+  // done tasks are the job's first round, not an earlier job's.
+  const pending = (planned: SeriesPlanLandingRecord): boolean => {
+    if (!perPipeline || planned.pipeline !== pipeline || planned.finish === 'keep') return false;
+    if (tasks.some((t) => !!t.landing && t.base_branch === planned.branch)) return false;
+    const row = planned.repo ? dbApi.getIntegration(planned.repo, planned.branch) : undefined;
+    return row?.state !== 'merged' && row?.state !== 'closed';
+  };
+  const candidates = perPipeline ? records : records.slice(0, 1);
+  for (const planned of candidates) {
+    if (!(planned.project === slug || (repo !== null && planned.repo === repo))) continue;
+    if (!pending(planned) && !underWay(planned.branch)) continue;
     const started = tasks.some((t) => t.base_branch === planned.branch && t.integration_mode !== null && t.integration_mode !== undefined);
     if (started) return planned.branch;
   }
@@ -225,6 +279,10 @@ function heldKind(held: string, planned: SeriesPlanLandingRecord | undefined, re
 }
 
 export type PlanLandingOptions = {
+  /** The chosen pipeline opens a pull request (`open_pr`): the job lands
+   *  through one even in a project that merges locally, provided the project
+   *  names what the forge needs (`pullRequestForgeRefusal`). */
+  pullRequest?: boolean;
   /** The name the agent (`kanban_plan`) proposed, or the branch the answer chose. */
   branch?: SeriesPlanAnswer['branch'] | null;
   /** Where the job's branch ends up; `merge` by default. */
@@ -238,6 +296,19 @@ export type PlanLandingOptions = {
   /** The form is being built: a project that merges locally gets its landing
    *  too, and the agent's proposal names a new branch whatever the project. */
   form?: boolean;
+  /** The pipeline's own landing puts its tasks on a job branch (`branch:
+   *  'job'`): a project that merges locally gets one too, named after the job
+   *  when the answer chose none. */
+  jobBranch?: boolean;
+  /** The pipeline this landing is for: once the series' pipelines have
+   *  branches of their own (`several`, or an earlier plan of the series gave
+   *  them), it goes on with the branch its parts started on. */
+  pipeline?: string;
+  /** This plan gives its pipelines branches of their own. */
+  several?: boolean;
+  /** Added to a new branch's name (`feat/<topic>-<suffix>`): a further
+   *  pipeline of the plan, whose branch is not the job's first. */
+  suffix?: string;
 };
 
 export type PlanProject = {
@@ -300,23 +371,30 @@ export function planLanding(agentName: string, chantier: string, opts: PlanLandi
   const found = landingSetting(slug, target.cwd);
   if (!found) return null;
   const { setting, repo } = found;
-  const local = setting.mode !== 'pr';
+  const forced = opts.pullRequest === true && setting.mode !== 'pr';
+  const local = setting.mode !== 'pr' && !forced;
   const choice = planBranchChoice(opts.branch ?? undefined);
   // The earlier bare name only ever applied to a project that lands through
   // pull requests: a project that merges locally stays what it was without a
   // branch named with its kind.
-  const chosen = local && choice?.legacy && !opts.form ? null : choice;
-  if (local && !chosen && !opts.form) return null;
+  // A pipeline whose own landing asks for a job branch gets one in a project
+  // that merges locally too, as a form does.
+  const anyProject = opts.form === true || opts.jobBranch === true;
+  const chosen = local && choice?.legacy && !anyProject ? null : choice;
+  if (local && !chosen && !anyProject) return null;
   const finish: PlanFinish = opts.finish ?? 'merge';
   const baseRef = local ? localBaseRef(setting.target) : integrationBaseRef(setting);
   const prefix = setting.branch_prefix;
-  const held = seriesBranch(opts.seriesId, slug, repo);
-  const planned = opts.seriesId ? dbApi.getSeriesPlanLanding(opts.seriesId) : undefined;
+  const held = seriesBranch(opts.seriesId, slug, repo, opts.pipeline, opts.several === true);
+  const planned = opts.seriesId && held ? dbApi.getSeriesPlanLanding(opts.seriesId, held) : undefined;
+  // A further pipeline's new branch: the job's name, then the pipeline's id.
+  const suffix = opts.suffix ? `-${opts.suffix}` : '';
+  const chosenAs = chosen && chosen.kind === 'new' && chosen.name.trim() ? `${chosen.name.trim()}${suffix}` : chosen?.name ?? '';
   let kind: PlanBranchKind = chosen?.kind ?? 'new';
   let branch: string;
   let refusal: string | undefined;
   const chosenName = chosen && chosen.name.trim()
-    ? (chosen.kind === 'existing' ? chosen.name.trim() : planBranchName(chosen.name, prefix))
+    ? (chosen.kind === 'existing' ? chosen.name.trim() : planBranchName(chosenAs, prefix))
     : null;
   // The job under way goes on unless another branch was named: a new name is
   // a new job of the same series, judged like any other.
@@ -324,22 +402,24 @@ export function planLanding(agentName: string, chantier: string, opts: PlanLandi
     branch = held;
     kind = heldKind(held, planned, repo);
   } else if (chosen && chosenName) {
-    const strict = !chosen.legacy || (opts.form === true && local);
-    const checked = checkPlanBranch(chosen.name, setting, repo, { kind, strict, local });
+    const strict = !chosen.legacy || (anyProject && local);
+    const checked = checkPlanBranch(chosenAs, setting, repo, { kind, strict, local });
     branch = checked.branch;
     if (!checked.ok) refusal = checked.refusal;
   } else {
-    const derived = integrationBranchName(chantier, { prefix });
-    const taken = opts.form && repo ? (name: string) => repoBranchExists(repo, name) === true : undefined;
-    branch = (derived && freeBranch(derived, repo, taken)) ?? `${prefix}<topic>`;
+    const named = integrationBranchName(chantier, { prefix });
+    const derived = named && suffix ? `${named}${suffix}` : named;
+    const taken = anyProject && repo ? (name: string) => repoBranchExists(repo, name) === true : undefined;
+    branch = (derived && freeBranch(derived, repo, taken)) ?? `${prefix}<topic>${suffix}`;
   }
   const mode: PlanLanding['mode'] = local || branch.startsWith('sec/') ? 'branch' : 'pr';
   const last: SeriesPlanLanding['last'] = finish === 'keep' ? 'none' : local ? 'local' : 'pr';
   // An agent outside the project would create tasks the project's setting
   // never reaches: they name it.
   const taskProject = slug !== target.agentSlug ? slug : null;
+  const forgeRefusal = opts.pullRequest ? pullRequestForgeRefusal(slug, setting) : null;
   const note = landingNote({
-    slug, branch, baseRef, target: setting.target, kind, last, local,
+    slug, branch, baseRef, target: setting.target, kind, last, local, forced,
     sequential: opts.sequential === true, taskProject,
   });
   return {
@@ -351,11 +431,13 @@ export function planLanding(agentName: string, chantier: string, opts: PlanLandi
     continues: held !== null && branch === held,
     ...(taskProject ? { taskProject } : {}),
     ...(refusal ? { refusal } : {}),
+    ...(forgeRefusal ? { forgeRefusal } : {}),
     // The bare name of a project that lands through pull requests: the last
     // task stays implicit, so the commands are the earlier ones to the byte.
     ...(local || finish === 'keep' ? { last, target: setting.target } : {}),
     note,
-    projectMode: local ? 'local' : 'pr',
+    projectMode: setting.mode === 'pr' ? 'pr' : 'local',
+    forced,
     mode,
     kind,
     finish,
@@ -368,15 +450,19 @@ export function planLanding(agentName: string, chantier: string, opts: PlanLandi
 /** What the orchestrator must know before it applies the plan. */
 function landingNote(p: {
   slug: string; branch: string; baseRef: string; target: string; kind: PlanBranchKind;
-  last: NonNullable<SeriesPlanLanding['last']>; local: boolean; sequential: boolean; taskProject: string | null;
+  last: NonNullable<SeriesPlanLanding['last']>; local: boolean; forced: boolean; sequential: boolean; taskProject: string | null;
 }): string {
   const { slug, branch, target } = p;
   const named = branch.endsWith('<topic>')
     ? `Replace \`${branch}\` with a short English topic (letters, digits, dashes, no id) in every command. `
-    : '';
+    : branch.includes('<topic>')
+      ? `Replace \`<topic>\` in \`${branch}\` with a short English topic (letters, digits, dashes, no id) in every command. `
+      : '';
   const head = p.local
     ? `Project ${slug} merges locally into ${target}, and this job works on a branch of its own. `
-    : `Project ${slug} lands through a pull request into ${p.baseRef}. `;
+    : p.forced
+      ? `This job's pipeline lands it through a pull request into ${p.baseRef} (project ${slug} otherwise merges locally). `
+      : `Project ${slug} lands through a pull request into ${p.baseRef}. `;
   const cutFrom = p.local ? target : p.baseRef;
   const what = p.local ? 'branch' : 'integration branch';
   const kept = p.local
@@ -433,6 +519,10 @@ export type PlanLandingForm = {
   refusal?: string;
   /** The repository's branches a job may start from, newest first. */
   branches: RepoBranch[];
+  /** In a project that merges locally: what the job becomes when the pipeline
+   *  chosen in the card opens a pull request (`open_pr`), the remote ref its
+   *  branch is cut from, and why the project cannot open one yet. */
+  pull_request?: { base_ref: string; refusal?: string };
 };
 
 /**
@@ -445,8 +535,8 @@ export function planLandingForm(
 ): PlanLandingForm | null {
   const landing = planLanding(agentName, chantier, { branch: proposed, seriesId, form: true });
   if (!landing) return null;
-  const planned = seriesId ? dbApi.getSeriesPlanLanding(seriesId) : undefined;
-  const finish: PlanFinish = landing.continues && planned?.branch === landing.branch && planned.finish === 'keep' ? 'keep' : 'merge';
+  const planned = seriesId ? dbApi.getSeriesPlanLanding(seriesId, landing.branch) : undefined;
+  const finish: PlanFinish = landing.continues && planned?.finish === 'keep' ? 'keep' : 'merge';
   return {
     project: landing.project,
     mode: landing.projectMode,
@@ -459,5 +549,16 @@ export function planLandingForm(
     continues: landing.continues,
     ...(landing.refusal ? { refusal: landing.refusal } : {}),
     branches: (landing.repo ? listRepoBranches(landing.repo) : null) ?? [],
+    ...pullRequestPreview(landing),
   };
+}
+
+/** The pull request a pipeline with `open_pr` would land a job of a project
+ *  that merges locally through; nothing for a project already in `pr` mode. */
+function pullRequestPreview(landing: PlanLanding): Pick<PlanLandingForm, 'pull_request'> {
+  if (landing.projectMode !== 'local') return {};
+  const found = landingSetting(landing.project, landing.repo);
+  if (!found) return {};
+  const refusal = pullRequestForgeRefusal(landing.project, found.setting);
+  return { pull_request: { base_ref: integrationBaseRef(found.setting), ...(refusal ? { refusal } : {}) } };
 }

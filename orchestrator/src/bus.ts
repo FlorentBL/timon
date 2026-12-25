@@ -180,6 +180,15 @@ export type BusEvent =
   // the per-mission channel of `sse.ts` apply without a special case.
   | { kind: 'mission_child_started'; missionId: string; parentMissionId: string; agent: string }
   | { kind: 'task_done'; taskId: string }
+  // A user pipeline step closed and its chain waits for a person's approval
+  // (`chain-approval.ts`), then that person decided. Ids only: the step's
+  // output stays behind the task routes. `missionId` is the step's mission,
+  // null for a task closed outside one.
+  | { kind: 'approval_pending'; approvalId: string; taskId: string; rootId: string; stepId: string; missionId: string | null }
+  | {
+      kind: 'approval_resolved'; approvalId: string; taskId: string; rootId: string; stepId: string; missionId: string | null;
+      status: 'approved' | 'changes_requested';
+    }
   // A task's FIRST dispatch (PENDING → IN_PROGRESS): never again for a requeue,
   // a restart or a repair of the same task (`tasks.started_at`). `followUp`: the
   // orchestrator created it after another task (review, merge, doc, iteration).
@@ -330,7 +339,13 @@ export type BusEvent =
    * than the installed one, for the first time since the daemon started.
    * Global stream only: the UI reads `GET /api/updates` again.
    */
-  | { kind: 'update_available'; version: string; channel: 'beta' | 'stable' };
+  | { kind: 'update_available'; version: string; channel: 'beta' | 'stable' }
+  /**
+   * `@timon/marketplace` accepted a newer signed catalog index. Global stream
+   * only, the index's public sequence number and nothing more: the gallery
+   * reads `GET /api/marketplace/plugins` again.
+   */
+  | { kind: 'marketplace_changed'; seq: number };
 
 class Bus extends EventEmitter {
   publish(ev: BusEvent): void {

@@ -63,6 +63,7 @@
     "attachment_invalid": "附件无效。",
     "attachment_not_found": "未找到附件。",
     "attachment_write_failed": "无法保存文件。请重试。",
+    "todo_other_project": "此想法属于另一个项目。本对话只能打开其所在项目中想法的文件。",
     "sha_invalid": "提交 ID 必须包含 7 到 40 个十六进制字符。",
     "task_not_mergeable": "只有代码任务或合并任务才能标记为已合并。",
     "task_delete_failed": "无法删除任务。请重试。",

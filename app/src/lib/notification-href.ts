@@ -27,6 +27,8 @@ export function notificationHref(n: NotificationLinkFields, viewer: Notification
     const anchor = n.anchor ? `&highlight=${encodeURIComponent(n.anchor)}` : '';
     return `/chat?mission=${encodeURIComponent(n.mission_id)}${anchor}`;
   }
+  const human = n.anchor ? HUMAN_STEP_ANCHOR.exec(n.anchor) : null;
+  if (human) return `/kanban?human-step=${encodeURIComponent(human[1]!)}`;
   if (n.task_id) return `/chat?task=${encodeURIComponent(n.task_id)}`;
   // Neither mission nor task, but a page anchor: go straight there. Without
   // this case, every notification the orchestrator emits itself (memory
@@ -46,7 +48,7 @@ export function notificationHref(n: NotificationLinkFields, viewer: Notification
   return null;
 }
 
-/** The gallery with one plugin's sheet open (`PluginsClient` reads `plugin`). */
+/** A plugin's page with its sheet open (`legacyTarget` reads `plugin`). */
 export function pluginSheetHref(pluginId: string): string {
   return `/plugins?plugin=${encodeURIComponent(pluginId)}`;
 }
@@ -64,6 +66,14 @@ const PLUGIN_SPAWN_ANCHOR = /^plugin-spawn:(.+)$/;
  * the whole history looking for it.
  */
 const EGRESS_ANCHOR = /^egress:(.+)$/;
+
+/**
+ * A person's step waiting for its assignee (`human-step:<id>`): the card
+ * opens the step's form over the board (`HumanStepDialog`), read through the
+ * session-only step routes. Never the step's task: a named assignee may not
+ * read the chain's tasks.
+ */
+const HUMAN_STEP_ANCHOR = /^human-step:([0-9a-f-]{36})$/i;
 
 /**
  * Refused launch of a third-party provider (`provider-launch:<plugin>`, TODO #598):

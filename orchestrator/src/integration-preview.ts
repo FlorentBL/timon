@@ -75,6 +75,11 @@ const StoredChecksSchema = z.object({
   closing_issues: z.array(z.object({ repo: z.string().nullable(), number: z.number(), url: z.string().nullable() })).default([]),
   /** Review threads nobody resolved; null when the forge could not say. */
   unresolved_threads: z.number().nullable().default(null),
+  /** The pull request read, and the commit the forge said it ends on: what
+   *  the reading describes. A copy stored before they were kept has neither,
+   *  and never stands for the current head (`checksOfCurrentHead`). */
+  pr_number: z.number().nullable().default(null),
+  head_sha: z.string().nullable().default(null),
   /** The pull request's fields the account or gh could not read (`OPTIONAL_PULL_FIELDS`). */
   unreadable: z.array(z.string()).default([]),
 });
@@ -94,13 +99,27 @@ export function parseStoredChecks(raw: string | null): StoredChecks | null {
   }
 }
 
+/**
+ * The stored reading, only when it describes the job's open pull request as
+ * it stands: the same pull request, ending on the head Timon recorded for it.
+ * What releases dependents or asks an automatic repair reads this, never a
+ * reading of an earlier head (one a repair has since replaced).
+ */
+export function checksOfCurrentHead(
+  row: Pick<IntegrationRow, 'state' | 'pr_number' | 'head_sha' | 'checks'>,
+): StoredChecks | null {
+  const stored = parseStoredChecks(row.checks);
+  if (!stored || row.state !== 'open' || row.pr_number === null || row.head_sha === null) return null;
+  return stored.pr_number === row.pr_number && stored.head_sha === row.head_sha ? stored : null;
+}
+
 function countChecks(items: readonly PullRequestCheck[]): ChecksCounts {
   const counts: ChecksCounts = { pass: 0, fail: 0, pending: 0, skipped: 0 };
   for (const item of items) counts[item.status] += 1;
   return counts;
 }
 
-function storedFrom(view: PullRequestChecks, unresolvedThreads: number | null, now: number): StoredChecks {
+function storedFrom(view: PullRequestChecks, prNumber: number, unresolvedThreads: number | null, now: number): StoredChecks {
   return {
     read_at: now,
     state: view.state,
@@ -114,6 +133,8 @@ function storedFrom(view: PullRequestChecks, unresolvedThreads: number | null, n
     labels: view.labels,
     closing_issues: view.closingIssues,
     unresolved_threads: unresolvedThreads,
+    pr_number: prNumber,
+    head_sha: view.headSha,
     unreadable: view.unreadable ?? [],
   };
 }
@@ -269,8 +290,12 @@ async function readChecks(row: IntegrationRow, deps: PreviewDeps): Promise<Check
   if (row.state !== 'open' || row.pr_number === null) {
     return { ok: false, code: 'checks_not_applicable', reason: 'the job has no open pull request' };
   }
+  // A recent copy of this pull request answers. A repair's push or a new
+  // pull request clears the copy, so a recent one was read since; its head
+  // may still differ from the recorded one (a person pushed), which keeps it
+  // from releasing anything (`checksOfCurrentHead`), not from being shown.
   const stored = parseStoredChecks(row.checks);
-  if (stored && now - stored.read_at < CHECKS_MIN_INTERVAL_MS) {
+  if (stored && stored.pr_number === row.pr_number && now - stored.read_at < CHECKS_MIN_INTERVAL_MS) {
     return { ok: true, integration: integrationView(row), fresh: false };
   }
   const project = integrationProject(row);
@@ -291,8 +316,15 @@ async function readChecks(row: IntegrationRow, deps: PreviewDeps): Promise<Check
   // The threads are a second call: their failure leaves the checks readable.
   const threads = out.view.state === 'open' ? await forge.pullRequestReviewThreads(repository, row.pr_number) : null;
   const unresolved = threads?.ok ? threads.unresolved : null;
-  dbApi.setIntegrationChecks(row.id, JSON.stringify(storedFrom(out.view, unresolved, now)));
+  // Written only while the job still records the pull request and the head
+  // it had when the reading started: a repair pushed meanwhile cleared the
+  // copy, and this reading describes the commit it replaced.
+  const pr = row.pr_number;
+  const written = dbApi.setIntegrationChecksForHead(row.id, JSON.stringify(storedFrom(out.view, pr, unresolved, now)), {
+    prNumber: pr, headSha: row.head_sha,
+  });
   const fresh = dbApi.getIntegrationById(row.id) ?? row;
+  if (!written) return { ok: true, integration: integrationView(fresh), fresh: false };
   return { ok: true, integration: integrationView(fresh), fresh: true };
 }
 

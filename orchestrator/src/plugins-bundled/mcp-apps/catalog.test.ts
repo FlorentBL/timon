@@ -46,6 +46,17 @@ test('every entry ships its publisher\'s logo, as path data only', () => {
   assert.equal(appEntrySchema.safeParse(withPath('url(https://example.com/x)')).success, false);
 });
 
+test('a declared palette is two to four hex colours, never a CSS value', () => {
+  const sample = JSON.parse(readFileSync(join(DIR, files[0]!), 'utf8')) as Record<string, unknown>;
+  const withPalette = (palette: unknown) => appEntrySchema.safeParse({ ...sample, palette }).success;
+  assert.equal(withPalette(['#112233', '#445566']), true);
+  for (const bad of [['#112233'], ['#112233', 'red'], ['#112233', 'url(x)'], ['#111111', '#222222', '#333333', '#444444', '#555555']]) {
+    assert.equal(withPalette(bad), false, JSON.stringify(bad));
+  }
+  // Cloudflare's logo is orange alone: the violet of the brand is declared.
+  assert.deepEqual(APP_CATALOG.find((e) => e.slug === 'cloudflare')?.palette, ['#5B2A9D', '#F38020', '#8B46D6']);
+});
+
 test('no entry carries a credential', () => {
   const credential = /(ghp_|github_pat_|glpat-|sk_live_|sk_test_|rk_live_|xox[abp]-|AKIA[0-9A-Z]{16}|eyJ[A-Za-z0-9_-]{10,}\.|Bearer\s+[A-Za-z0-9._-]{12,})/;
   for (const file of files) {

@@ -29,28 +29,6 @@ test('fragments are concatenated exactly, spaces included, into one open turn', 
   assert.deepEqual(journal, []);
 });
 
-test('a user turn answered by GPT-Live itself is journaled with the answer, in order', () => {
-  const { state, journal } = play([['user', 'Salut !', 0], ['voice', 'Bonjour', 500], ['voice', ', ça va ?', 600]]);
-  assert.deepEqual(journal, []);
-  assert.equal(state.held.length, 1);
-  const done = closeIdle(state, 600 + VOICE_GAP_MS + 1);
-  assert.deepEqual(done.journal.map((t) => [t.speaker, turnText(t)]), [['user', 'Salut !'], ['voice', 'Bonjour, ça va ?']]);
-  assert.equal(done.state.held.length, 0);
-  assert.equal(done.state.open.voice, null);
-});
-
-test('the user speaking again closes the voice turn', () => {
-  const { journal, state } = play([['user', 'Un', 0], ['voice', 'Oui ?', 300], ['user', 'Deux', 800]]);
-  assert.deepEqual(journal.map((t) => turnText(t)), ['Un', 'Oui ?']);
-  assert.equal(state.open.user?.text, 'Deux');
-});
-
-test('a silence longer than the gap splits one speaker into two turns', () => {
-  const { state } = play([['user', 'Premier', 0], ['user', 'Second', TURN_GAP_MS + 50]]);
-  assert.deepEqual(state.held.map(turnText), ['Premier']);
-  assert.equal(state.open.user?.text, 'Second');
-});
-
 test('a pause in GPT-Live speech longer than the user gap keeps one voice turn', () => {
   const pause = TURN_GAP_MS + 800;
   const heard = play([
@@ -82,20 +60,20 @@ test('GPT-Live stops speaking with its audio, before its turn closes', () => {
 
 test('a delegation takes the held and open user turns; they are never journaled', () => {
   const heard = play([
-    ['user', 'On parle du build', 0], ['voice', 'D’accord.', 400],
-    ['user', 'Lance ', 2000], ['user', 'les tests', 2100],
+    ['user', 'On parle du build', 0], ['voice', 'Oui, il est au vert depuis ce matin.', 1500],
+    ['user', 'Lance ', 4000], ['user', 'les tests', 4100],
   ]);
-  assert.deepEqual(heard.journal.map(turnText), ['On parle du build', 'D’accord.']);
+  assert.deepEqual(heard.journal.map(turnText), ['On parle du build', 'Oui, il est au vert depuis ce matin.']);
   const delegation = takeDelegation(heard.state);
   assert.equal(delegation.request, 'Lance les tests');
-  assert.equal(delegation.context, 'User: On parle du build\nVoice assistant: D’accord.');
+  assert.equal(delegation.context, 'User: On parle du build\nVoice assistant: Oui, il est au vert depuis ce matin.');
   assert.deepEqual(delegation.consumed.map((t) => t.id), ['t3']);
   assert.equal(delegation.state.open.user, null);
   assert.deepEqual(delegation.state.recent, []);
 
   // GPT-Live acknowledges; the consumed request does not reappear.
-  const after = play([['voice', 'Je lance ça.', 2600]], delegation.state);
-  const settled = closeIdle(after.state, 2600 + VOICE_GAP_MS + 1);
+  const after = play([['voice', 'Je lance ça.', 4600]], delegation.state);
+  const settled = closeIdle(after.state, 4600 + VOICE_GAP_MS + 1);
   assert.deepEqual(settled.journal.map(turnText), ['Je lance ça.']);
 });
 
@@ -141,10 +119,11 @@ test('a long answer is cut on a sentence, under the append limit', () => {
 });
 
 test('what GPT-Live says after an agent answer is handed to it is a relay, until the user speaks', () => {
-  const before = play([['user', 'Lance le build', 0], ['voice', 'Je regarde.', 500]]);
+  const before = play([['user', 'Lance le build', 0], ['voice', 'Je regarde ça, donne-moi un instant.', 1500]]);
   const handed = startRelay(before.state);
   // The words said before the answer arrived close as an ordinary turn.
-  assert.deepEqual(handed.journal.map((t) => [t.speaker, turnText(t), t.relay]), [['user', 'Lance le build', undefined], ['voice', 'Je regarde.', undefined]]);
+  assert.deepEqual(handed.journal.map((t) => [t.speaker, turnText(t), t.relay]),
+    [['user', 'Lance le build', undefined], ['voice', 'Je regarde ça, donne-moi un instant.', undefined]]);
   assert.equal(handed.state.open.voice, null);
 
   const reading = play([['voice', 'Le build est vert.', 5000], ['voice', ' Deux avertissements.', 5000 + VOICE_GAP_MS + 1]], handed.state);

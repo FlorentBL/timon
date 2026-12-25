@@ -162,6 +162,11 @@ test('no write refusal is inferred from a path that merely shares a line with th
   // A refused read still counts for a read-only command.
   const token = join(TH, 'daemon-token');
   assert.deepEqual(fenceRefusalInOutput(`cat: ${token}: Permission denied`, p, { osAllows: yes, readOnly: true }), { path: token, access: 'read' });
+  // A refused listing is a read even when the command also writes (#625).
+  const shared = join(HOME, '.local', 'share');
+  for (const listing of [`ls: cannot open directory '${shared}': Permission denied`, `Error: EACCES: permission denied, scandir '${shared}'`]) {
+    assert.equal(fenceRefusalInOutput(listing, p, { osAllows: yes }), null, listing);
+  }
 });
 
 test('the structured refusal: Timon home and credentials are never grantable, the rest is', () => {

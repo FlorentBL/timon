@@ -43,5 +43,5 @@ export function visibleTo(caller: AutomationCaller, owner: string | null): boole
   if (ownedByPlugin(caller, owner)) return true;
   if (caller.job) return false;
   if (caller.superadmin) return true;
-  return owner !== null && owner === caller.viewer?.id;
+  return owner !== null && (owner === caller.viewer?.id || owner === caller.viewer?.pluginOwner);
 }

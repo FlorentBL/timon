@@ -33,8 +33,8 @@ signature and licence requirements apply; see [Testing](testing.md) and
 ## Providers shipped with Timon
 
 Claude, Codex, Grok, Copilot, opencode, Hermes, Antigravity, Pi, Qwen Code, Kimi Code, Kimi,
-GLM (Z.ai), Ollama Cloud and LLMTR are provided by official plugins shipped with the app. They appear in the Plugins
-gallery with a **Built-in** badge, and they are written on the same
+GLM (Z.ai), Ollama Cloud and LLMTR are provided by official plugins shipped with the app. They appear in
+Marketplace with a **Built-in** badge, and they are written on the same
 `ctx.provider` kit described below, so they are the reference for what a
 provider can do. Kimi and GLM (Z.ai) are profiles on the Claude provider; Ollama Cloud is a
 profile on Codex's. LLMTR is its own remote provider: it calls Chat Completions
@@ -225,7 +225,7 @@ ships. It is read only for those: in your manifest it is checked and then
 ignored, so leave it out.
 
 You never ask the person to edit `timon.config.json`. When a superadmin installs
-the plugin from the gallery, Timon looks the names up on **their** machine and
+the plugin from Marketplace, Timon looks the names up on **their** machine and
 the install sheet shows:
 
 - three plain lines: the provider *receives every instruction and every answer

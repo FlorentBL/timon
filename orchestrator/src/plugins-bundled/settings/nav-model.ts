@@ -32,13 +32,13 @@ export const NAV_PAGES: ReadonlyArray<{ path: string; title: string }> = [
   { path: '/bots', title: 'TIMs' },
   { path: '/multichat', title: 'Multichat' },
   { path: '/kanban', title: 'Kanban' },
+  { path: '/kanban/pipelines', title: 'Pipelines (of the Kanban)' },
   { path: '/triggers', title: 'Triggers (routines and triggers)' },
   { path: '/workflows', title: 'Workflows' },
   { path: '/dreams', title: 'Dreams' },
   { path: '/activity', title: 'Activity' },
   { path: '/terminal', title: 'Terminal' },
-  { path: '/capabilities', title: 'Capabilities' },
-  { path: '/plugins', title: 'Plugins' },
+  { path: '/plugins', title: 'Marketplace (plugins, connectors and skills)' },
 ];
 
 const KNOWN = new Set([...NAV_PAGES.map((p) => p.path), ...CORE_ROUTES.map((r) => r.path)]);
@@ -88,6 +88,39 @@ export function validateNavProposal(p: NavProposalPayload): { problems: Proposal
   return { problems, warnings };
 }
 
+/** `NAV_MERGED_MARK` of `app/src/lib/nav-merged.ts`: the row was written by the merged menu. */
+const NAV_MERGED_MARK = 'areaMerged';
+const REPLACED = '/capabilities';
+const MERGED = '/plugins';
+
+/**
+ * The stored row as the browser reads it (`mergedNavRow` of
+ * `app/src/lib/nav-merged.ts`): a row written while Capabilities and Plugins
+ * were two entries keeps its order, and stays hidden only if both were.
+ */
+function mergedNavRow(raw: string): { order?: unknown; footer?: unknown; hidden?: unknown } {
+  const row = { ...(JSON.parse(raw) as Record<string, unknown>) };
+  if (row[NAV_MERGED_MARK] === 1) return row;
+  const listOf = (value: unknown): unknown[] => (Array.isArray(value) ? value : []);
+  const hidden = listOf(row.hidden);
+  const oldShown = !hidden.includes(REPLACED);
+  const mergedShown = !hidden.includes(MERGED);
+  const placed = [...listOf(row.order), ...listOf(row.footer)];
+  const takeOld = placed.includes(REPLACED) && (!placed.includes(MERGED) || (!mergedShown && oldShown));
+  for (const key of ['order', 'footer'] as const) {
+    if (!Array.isArray(row[key])) continue;
+    const tokens = listOf(row[key]);
+    row[key] = takeOld
+      ? tokens.filter((t) => t !== MERGED).map((t) => (t === REPLACED ? MERGED : t))
+      : tokens.filter((t) => t !== REPLACED);
+  }
+  if (Array.isArray(row.hidden)) {
+    const rest = hidden.filter((p) => p !== REPLACED && p !== MERGED);
+    row.hidden = !oldShown && !mergedShown ? [...rest, MERGED] : rest;
+  }
+  return row;
+}
+
 /**
  * The layout stored in the account's menu row; `null` lists when the person
  * never laid it out (`footer: null` alone: a row from before the foot, whose
@@ -96,7 +129,7 @@ export function validateNavProposal(p: NavProposalPayload): { problems: Proposal
 export function readNavLayout(raw: string | undefined): { order: string[] | null; footer: string[] | null } {
   if (!raw) return { order: null, footer: null };
   try {
-    const value = JSON.parse(raw) as { order?: unknown; footer?: unknown };
+    const value = mergedNavRow(raw);
     const list = (v: unknown) => {
       const parsed = z.array(NavToken).max(NAV_LIST_MAX).safeParse(v);
       return parsed.success ? parsed.data : null;
@@ -111,7 +144,7 @@ export function readNavLayout(raw: string | undefined): { order: string[] | null
 export function readHiddenNav(raw: string | undefined): string[] {
   if (!raw) return [];
   try {
-    const value = JSON.parse(raw) as { hidden?: unknown };
+    const value = mergedNavRow(raw);
     const parsed = z.array(ViewPath).max(NAV_HIDDEN_MAX).safeParse(value.hidden);
     return parsed.success ? parsed.data : [];
   } catch {

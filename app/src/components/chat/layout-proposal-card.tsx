@@ -86,7 +86,9 @@ export function LayoutProposalCard({
       return true;
     }
     const reasons = outcome.problems?.map((p) => p.message).join('; ') ?? '';
-    const key = outcome.error === 'stale' && kind?.labels?.stale ? kind.labels.stale : `layoutProposal.errors.${outcome.error}`;
+    const key = outcome.error === 'stale' && kind?.labels?.stale ? kind.labels.stale
+      : outcome.error === 'forbidden' && reasons && kind?.labels?.forbidden ? kind.labels.forbidden
+        : `layoutProposal.errors.${outcome.error}`;
     toast.error(t(key, { reasons }));
     if (outcome.error === 'already_decided') void reload();
     return false;
@@ -196,7 +198,19 @@ export function LayoutProposalCard({
                   data-decision="applied"
                 >
                   <Check className="size-3" />
-                  {t(kind?.applyLabel ?? 'layoutProposal.apply')}
+                  {t(kind?.applyLabelOf?.(shown.payload) ?? kind?.applyLabel ?? 'layoutProposal.apply')}
+                </Button>
+              )}
+              {kind?.secondary && (
+                <Button
+                  size="sm"
+                  variant="outline"
+                  className="h-7 gap-1.5"
+                  disabled={busy}
+                  onClick={() => kind.secondary!.run(shown.payload, requestNavigation)}
+                  data-decision="secondary"
+                >
+                  {t(kind.secondary.label)}
                 </Button>
               )}
               {shown.kind === NAVIGATE_PROPOSAL_KIND && (

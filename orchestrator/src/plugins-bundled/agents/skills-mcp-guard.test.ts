@@ -520,7 +520,7 @@ test('a mission token is bounded like a non-operator, even when its launcher is 
   for (const [bearer, id] of [[adminToken, 'mission-tools'], [bobToken, 'bob-tools']] as const) {
     const tools = await call('POST', '/api/skills', { bearer, body: { id, content: WITH_TOOLS } });
     assert.equal(tools.status, 403, id);
-    assert.match(reasonOf(tools.json), /whatever its account holds.*Skills page/);
+    assert.match(reasonOf(tools.json), /whatever its account holds.*Marketplace → Skills/);
     assert.equal(existsSync(skillFile(id)), false);
   }
   assert.equal((await call('POST', '/api/skills', {
@@ -741,7 +741,7 @@ test('a masked round trip keeps the stored secret while the server points at the
 test('without agents:privileged-config a mission declares http only, to a url off this host', async () => {
   const stdio = await call('POST', '/api/mcp', { bearer: daveToken, body: { id: 'dave-stdio', transport: STDIO } });
   assert.equal(stdio.status, 403);
-  assert.match(reasonOf(stdio.json), /command on the host.*MCP servers page/);
+  assert.match(reasonOf(stdio.json), /command on the host.*Marketplace → MCP connectors/);
   assert.equal(storedMcp('dave-stdio'), null);
 
   for (const url of [
@@ -865,7 +865,7 @@ test('even with agents:privileged-config a mission declares no stdio server, and
     bearer: erinToken, body: { id: 'erin-stdio', transport: { ...STDIO, args: ['-u'], env: { TOKEN: 'abc' } } },
   });
   assert.equal(stdio.status, 403, JSON.stringify(stdio.json));
-  assert.match(reasonOf(stdio.json), /whatever its account holds.*MCP servers page/);
+  assert.match(reasonOf(stdio.json), /whatever its account holds.*Marketplace → MCP connectors/);
   assert.equal(storedMcp('erin-stdio'), null);
   // A human-declared stdio server is not rewritten either; removing it grants nothing.
   const rewrite = await call('POST', '/api/mcp', { bearer: erinToken, body: { id: 'human-stdio', transport: { ...STDIO, command: 'sh' } } });

@@ -21,10 +21,32 @@ import { changeServiceSessionMode, runOnboardingAction } from '../../onboarding.
 import { SERVICE_SESSION_MODES } from '../../host/service-session-mode.js';
 import { daemonDiagnosticReport, systemInfo } from '../../system-info.js';
 import { apiError } from '../../api-error.js';
+import { ACCOUNT_CONNECTORS_POLICIES, ACCOUNT_CONNECTORS_SETTING } from '../../account-connectors.js';
+import { relaunchForAccountConnectors } from '../../agent.js';
 
 const sessionModeSchema = z.object({ mode: z.enum(SERVICE_SESSION_MODES) }).strict();
 
 const memoryPresetSchema = z.object({ ramGb: z.union([z.literal(8), z.literal(16), z.literal(32), z.literal(64)]) }).strict();
+
+const accountConnectorsSchema = z.object({ value: z.enum(ACCOUNT_CONNECTORS_POLICIES).nullable() }).strict();
+
+/**
+ * Who may change the switch over the account connectors: whoever manages the
+ * installation's MCP servers, as a person or as the operator. Never a token: a
+ * mission must not give itself back the mail and files it was cut from.
+ */
+function refuseAccountConnectorsWrite(req: Request, res: Response): boolean {
+  const auth = requireAuth(req, res);
+  if (!auth) return true;
+  if (!isPersonAuth(auth) && auth.kind !== 'daemon-token') {
+    return forbidden(req, res, {
+      kind: 'scope',
+      reason: 'only a person changes which account connectors agents get',
+      hint: 'Ask the user to change it in Marketplace → MCP connectors, at the bottom of the page.',
+    });
+  }
+  return rejectIfDenied(req, res, 'mcp:manage');
+}
 
 /**
  * Widget placement — the daemon owns it so it follows the user from one
@@ -176,7 +198,13 @@ export function registerRoutes(app: Router): void {
   });
 
   app.put('/api/settings/:key', (req, res) => {
-    if (rejectIfDenied(req, res, 'settings:write')) return;
+    const accountConnectors = req.params.key === ACCOUNT_CONNECTORS_SETTING;
+    if (accountConnectors ? refuseAccountConnectorsWrite(req, res) : rejectIfDenied(req, res, 'settings:write')) return;
+    if (accountConnectors && !accountConnectorsSchema.safeParse(req.body).success) {
+      const detail = `the value must be one of ${ACCOUNT_CONNECTORS_POLICIES.join(', ')} or null`;
+      res.status(400).json(apiError('setting_invalid', detail, { detail }));
+      return;
+    }
     const options = resolve(req.params.key)?.def.options;
     if (options && !z.object({ value: z.string().nullable() }).safeParse(req.body).success) {
       const detail = `${req.params.key} must be one of ${options.join(', ')} or null`;
@@ -187,6 +215,7 @@ export function registerRoutes(app: Router): void {
     const value = raw === null || raw === undefined ? null : String(raw);
     const out = setSetting(req.params.key, value);
     if (!out.ok) { res.status(400).json(apiError('setting_invalid', out.error, { detail: out.error })); return; }
+    if (accountConnectors) relaunchForAccountConnectors();
     res.json({ ok: true, setting: resolve(req.params.key) });
   });
 

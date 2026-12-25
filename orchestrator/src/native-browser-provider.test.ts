@@ -80,7 +80,9 @@ test("the desktop's coded refusal of a Chrome sign-in with no screen reaches the
     res.setHeader('content-type', 'application/json');
     res.end(JSON.stringify(action === 'chromeSigninStart'
       ? { error: 'No screen here.', code: 'browser_signin_needs_screen' }
-      : { error: 'Something else.', code: 'browser_made_up' }));
+      : action === 'reload' || action === 'back'
+        ? { error: 'Desktop words.', code: action === 'reload' ? 'browser_user_driving' : 'browser_tab_changed' }
+        : { error: 'Something else.', code: 'browser_made_up' }));
   });
   server.listen(0, '127.0.0.1'); await once(server, 'listening');
   t.after(() => server.close());
@@ -93,6 +95,10 @@ test("the desktop's coded refusal of a Chrome sign-in with no screen reaches the
     assert.match(err.body.error, /no screen/);
     return true;
   });
+  for (const [action, code] of [['reload', 'browser_user_driving'], ['back', 'browser_tab_changed']] as const) {
+    await assert.rejects(callNativeBrowser('chosen', { action }, { home }),
+      (err: NativeBrowserError) => err.status === 409 && err.body.code === code);
+  }
   await assert.rejects(callNativeBrowser('chosen', { action: 'navigate' }, { home }), (err: NativeBrowserError) => {
     assert.equal(err.body.code, 'browser_command_failed');
     assert.deepEqual(err.body.params, { detail: 'Something else.' });

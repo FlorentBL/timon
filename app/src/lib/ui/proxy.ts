@@ -51,6 +51,9 @@ export interface ProxyTarget {
    *  validated by the route): the push actions answer for the machine that
    *  notified. Absent: the active machine, or local for an anchored path. */
   readonly machine?: string;
+  /** The browser request's own signal, for a call the daemon should drop when
+   *  the person leaves. */
+  readonly signal?: AbortSignal;
 }
 
 /** One upstream call to the request's target daemon. Routes that build their
@@ -121,7 +124,7 @@ export async function proxyJson(
   // Next 14's fetch() memoises responses by URL by default; that's poison for
   // a proxy to a stateful service. Force a fresh upstream hit every time.
   const headers = await browserProxyHeaders();
-  const init: RequestInit = { method, headers, cache: 'no-store' };
+  const init: RequestInit = { method, headers, cache: 'no-store', ...(to.signal ? { signal: to.signal } : {}) };
   if (body !== undefined) {
     headers['content-type'] = 'application/json';
     init.body = JSON.stringify(body);

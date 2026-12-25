@@ -129,7 +129,7 @@ If the engine you chose cannot run (switched off, not available on this computer
 
 ## Dictation engines from plugins
 
-A plugin can bring its own dictation engine. Such an engine hears what you dictate, so Timon always says **where your voice goes**: it stays in Timon's window, it is sent to the Timon daemon of the machine you work on, or it is sent to the internet addresses the plugin names. This is what the plugin's manifest declares; Timon shows it in the plugin's card and install sheet in **Plugins**, and in **Settings → Interface → Voice dictation**.
+A plugin can bring its own dictation engine. Such an engine hears what you dictate, so Timon always says **where your voice goes**: it stays in Timon's window, it is sent to the Timon daemon of the machine you work on, or it is sent to the internet addresses the plugin names. This is what the plugin's manifest declares; Timon shows it in the plugin's card and install sheet in **Marketplace**, and in **Settings → Interface → Voice dictation**.
 
 When you choose a plugin's engine, or the first time you dictate with one, a card asks whether this engine may hear you and names that destination. Until you click **Allow**, the microphone stays off and nothing reaches the engine. **Don't allow** keeps the engine off: Timon does not switch to another engine behind your back.
 

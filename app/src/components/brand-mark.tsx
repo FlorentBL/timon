@@ -48,6 +48,37 @@ const BRAND_ICONS: Record<string, BrandIcon> = {
  *  second list, which would drift. */
 export const BRAND_KEYS = Object.keys(BRAND_ICONS);
 
+/** Ids name the product where the logo is filed under its maker. */
+export const BRAND_ALIASES: Record<string, string> = {
+  codex: 'openai', copilot: 'github', zai: 'zhipu', glm: 'zhipu', kimi: 'moonshot',
+};
+
+/**
+ * The brands' own colours, for a provider's tile (the first) and the banner of
+ * its page. A logo in black stays black. A further colour stays close to the
+ * first: a contrasting one would show on the banner and nowhere on the tile.
+ */
+export const BRAND_COLORS: Record<string, readonly string[]> = {
+  anthropic: ['#D97757'],
+  claude: ['#D97757', '#C15F3C'],
+  openai: ['#000000'],
+  xai: ['#000000'],
+  grok: ['#000000'],
+  ollama: ['#000000'],
+  moonshot: ['#16191E'],
+  deepseek: ['#4D6BFE'],
+  mistral: ['#FA500F', '#FFAF00', '#E10500'],
+  qwen: ['#615CED'],
+  gemini: ['#4285F4', '#9B72CB'],
+  zhipu: ['#3859FF'],
+  meta: ['#0866FF', '#0082FB'],
+  github: ['#24292F', '#5E6369'],
+  opencode: ['#131010', '#656363'],
+  nous: ['#000000'],
+  pi: ['#000000'],
+  llmtr: ['#0F172A'],
+};
+
 /** An image served by OUR upload route, or the SVG logo a provider declared
  *  (C9): a `data:` URL rendered by `<img>`, where no script runs (the daemon
  *  already refused it if it carried one). Anything else (emoji) is drawn as

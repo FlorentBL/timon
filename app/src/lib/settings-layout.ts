@@ -181,6 +181,8 @@ const KEY_PLACEMENT: Readonly<Record<string, Placement>> = {
   TIMON_VAULT_AGENT_WRITE: { category: 'memory', tab: 'obsidian' },
   TIMON_VAULT_MCP_SERVER: { category: 'memory', tab: 'obsidian' },
   TIMON_PREAPPROVED_MCP_TOOLS: { category: 'missions', tab: 'permissions' },
+  // Painted by the Claude provider's page and by the bottom of the Connectors page.
+  TIMON_ACCOUNT_CONNECTORS: { category: 'models', tab: 'backends' },
   // What an agent's MCP servers receive, next to what they may call without asking.
   TIMON_MCP_STDIO_BRIDGE: { category: 'missions', tab: 'permissions' },
   // `Misc` and `Infra` strays that have a home: Diagnostics keeps logs and retention.
@@ -193,8 +195,9 @@ const KEY_PLACEMENT: Readonly<Record<string, Placement>> = {
   TIMON_PUBLIC_API_URL: { category: 'network', tab: 'urls' },
   TIMON_PUBLIC_APP_URL: { category: 'network', tab: 'urls' },
   TIMON_ALLOW_HTTP: { category: 'network', tab: 'urls' },
-  // Painted by the Voice pane itself (GptLiveSettings), next to its key.
+  // Painted by the Voice pane itself (GptLiveSettings).
   TIMON_GPT_LIVE_ENABLED: { category: 'interface', tab: 'voice' },
+  TIMON_GPT_LIVE_PACE: { category: 'interface', tab: 'voice' },
   // Owned by routines / agents (hidden with them) but filed with the safety
   // net rather than under Plugins, where an owner would send them.
   TIMON_BACKUP_KEEP: { category: 'system', tab: 'backup' },

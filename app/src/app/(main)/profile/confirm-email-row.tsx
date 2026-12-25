@@ -93,7 +93,7 @@ export function ConfirmEmailRow({ email }: { email: string }): ReactElement {
   const close = useCallback((): void => { setChallenge(null); }, []);
 
   return (
-    <div id={CONFIRM_EMAIL_ANCHOR} data-confirm-email-row="" className="flex flex-wrap items-center justify-between gap-3 rounded-lg bg-muted/40 px-4 py-3">
+    <div id={CONFIRM_EMAIL_ANCHOR} data-confirm-email-row="" className="flex flex-wrap items-center justify-between gap-3 rounded-lg bg-panel/40 px-4 py-3">
       <div className="min-w-0">
         <p className="m-0 text-sm font-medium">{t('profile.confirmEmailTitle')}</p>
         <p role="status" aria-live="polite" className={waiting ? 'm-0 text-xs tabular-nums text-destructive' : 'm-0 text-xs text-muted-foreground'}>

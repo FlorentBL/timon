@@ -1487,8 +1487,10 @@ declare module '@timon/ui' {
     extra_skills: string[];
     extra_mcp_servers: string[];
     extra_allowed_tools: string[];
-    /** Creation only (ignored on an edited task). */
-    pipeline?: 'full' | 'code-self' | 'code-group' | null;
+    /** Creation only (ignored on an edited task): a built-in (`full`,
+     *  `code-self`, `code-group`) or the id of a Kanban pipeline the account
+     *  sees, which the daemon checks again. */
+    pipeline?: string | null;
     todo_id: number | null;
   };
   /** A file attached to a task; `task_id` is the task that owns it (an iteration inherits its root's). Client API 14. */
@@ -1793,10 +1795,16 @@ declare module '@timon/ui' {
    * why when a gesture answers `false`.
    */
   /**
-   * The MCP tab of Capabilities around an `mcp.featured` occupant (client API 15): what
-   * the user typed in its search field, to filter a section with; `null` outside that slot.
+   * The Connectors space around an `mcp.featured` occupant (client API 15);
+   * `null` outside that slot. `query` is what the view was searched for, to
+   * filter a section with. From API 38, a view may show one `category` of the
+   * official connectors only, or what is `connectedOnly`.
    */
-  export function useMcpTab(): { query: string } | null;
+  export function useMcpTab(): {
+    query: string;
+    category?: 'code' | 'data' | 'design' | 'productivity' | 'business';
+    connectedOnly?: boolean;
+  } | null;
   export function useAppCard(): {
     app: AppCardApp;
     /** `consent`: the server exists, the publisher's sign-in is not given yet; `blocked`: a server of the same id was added by hand. */
@@ -2330,6 +2338,540 @@ declare module '@timon/ui' {
    */
   export const ProjectSignalAction: PlatformComponent;
 
+  /** How far Timon vouches for a catalog plugin's publisher (client API 38). */
+  export type MarketplaceTrust = 'official' | 'verified' | 'community';
+  /**
+   * Where a catalog plugin stands on this machine (client API 38): `available`
+   * (not installed, offered), `installed`, `update` (installed, a newer version
+   * runs here), `refused` (revoked, withdrawn, or needing another Timon).
+   */
+  export type MarketplaceState = 'available' | 'installed' | 'update' | 'refused';
+  /** Why a version is not offered here; `message` is the daemon's English sentence. */
+  export type MarketplaceRefusal = {
+    code: 'yanked' | 'revoked' | 'incompatible';
+    message: string;
+    requires:
+      | { kind: 'api'; apiVersion: number; daemonApiVersion: number; timonVersion: string }
+      | { kind: 'node'; range: string; node: string }
+      | null;
+  };
+  /** A plugin as the signed catalog index lists it, with the words of its page when cached. */
+  export type MarketplaceEntry = {
+    id: string;
+    publisher: string;
+    trust: MarketplaceTrust;
+    latest: { stable: string | null; beta: string | null };
+    /** The catalog's own selection: `true`, or a rank, the lowest first. Absent when it names none. */
+    featured?: boolean | number;
+    /** The version offered on the channel read. */
+    version: string;
+    channel: 'stable' | 'beta';
+    apiVersion: number;
+    compatible: boolean;
+    refusal: MarketplaceRefusal | null;
+    permissions: string[];
+    size: number;
+    publishedAt: string;
+    label: string | null;
+    description: string | null;
+    /** From the cached page too: empty or `null` while it is unread. An unknown category reads `other`. */
+    categories: MarketplaceCategory[];
+    keywords: string[];
+    installs: number | null;
+    publisherName: string | null;
+    /** Paths of the daemon (`/api/marketplace/plugins/…`), never addresses of the catalog. */
+    icon: string | null;
+    screenshots: string[];
+    /** One per word searched: the field that answered and the word there (a category's slug). */
+    matches: { field: 'name' | 'description' | 'keyword' | 'category' | 'publisher'; word: string }[];
+  };
+  export type MarketplaceCategory =
+    | 'ai' | 'communication' | 'development' | 'publishing' | 'agents' | 'voice' | 'monitoring' | 'appearance' | 'other';
+  /** The words the product's card draws, already in the reader's language. */
+  export type MarketplaceCardData = {
+    id: string;
+    label: string;
+    description: string | null;
+    author: string | null;
+    version: string | null;
+    trust?: MarketplaceTrust;
+    update?: { version: string } | null;
+    /** The refusal as a sentence of the reader's language; `null` when offered. */
+    blockedReason: string | null;
+    revoked?: boolean;
+  };
+  /**
+   * The plugin a `marketplace.card` occupant is painted for (client API 38):
+   * one card of the gallery's Discover tab or of a publisher's page. Never
+   * load an address of the catalog from the card (its page's icon included):
+   * everything the catalog says reaches the browser through the daemon.
+   */
+  export type MarketplaceCardValue = {
+    entry: MarketplaceEntry;
+    card: MarketplaceCardData;
+    state: MarketplaceState;
+    installedVersion: string | null;
+    /** The plugin's page in the app, and its publisher's. */
+    href: string;
+    publisherHref: string;
+    /** Opens the plugin's page. */
+    open(): void;
+    /** Stages the plugin and opens the consent sheet; `null` when not offered here or not the reader's to install. */
+    install: (() => void) | null;
+    installing: boolean;
+  };
+  /** The card of `marketplace.card` (client API 38); `null` outside the slot. */
+  export function useMarketplaceCard(): MarketplaceCardValue | null;
+  /** A plugin's page as the catalog serves it (client API 38). Links are `https:` or `null`. */
+  export type MarketplacePluginPage = {
+    id: string;
+    publisher: { handle: string; displayName: string; verified: boolean };
+    trust: MarketplaceTrust;
+    label: string;
+    description: string;
+    /** A remote address: do not load it. */
+    icon: string | null;
+    categories: string[];
+    keywords: string[];
+    homepage: string | null;
+    repository: string | null;
+    support: string | null;
+    license: string | null;
+    latest: { stable: string | null; beta: string | null };
+    permissions: string[];
+    installs: number | null;
+  };
+  export type MarketplaceVersion = {
+    version: string;
+    channel: 'stable' | 'beta';
+    publishedAt: string;
+    apiVersion: number;
+    permissions: string[];
+    size: number;
+    yanked: { at: string | null; reason: string | null } | null;
+    releaseNotes: string | null;
+  };
+  /**
+   * The page a `marketplace.page` occupant draws, and a `marketplace.plugin.section`
+   * block reads (client API 38). The gestures are the host's: `install`,
+   * `updateNow` and `revert` open the product's consent sheet or ask the
+   * daemon; offer them only when `canManage`. `readme.html` is already
+   * sanitised and loads nothing: render it as is.
+   */
+  export type MarketplacePageValue = {
+    id: string;
+    loading: boolean;
+    error: { failure: 'off' | 'offline' | 'not_found' | 'unauthorized' | 'unavailable'; message: string } | null;
+    plugin: MarketplacePluginPage | null;
+    indexed: unknown;
+    entry: MarketplaceEntry | null;
+    /** The copy this machine kept: the catalog could not be reached. */
+    stale: boolean;
+    fetchedAt: string | null;
+    readme: { version: string; html: string } | null;
+    versions: MarketplaceVersion[];
+    state: MarketplaceState | null;
+    installedVersion: string | null;
+    update: { version: string; consent: 'required' | 'none' | 'unknown' } | null;
+    /** The previous version kept here, which `revert` puts back. */
+    rollback: string | null;
+    canManage: boolean;
+    busy: 'install' | 'update' | 'rollback' | null;
+    install(): void;
+    updateNow(): void;
+    revert(): void;
+    publisherHref: string | null;
+    back(): void;
+  };
+  /** The page of `marketplace.page` and `marketplace.plugin.section` (client API 38); `null` elsewhere. */
+  export function useMarketplacePage(): MarketplacePageValue | null;
+
+  /** The category a plugin is listed under in the Plugins area (client API 38). */
+  export type PluginCategory = MarketplaceCategory;
+  /** Where a plugin stands: `blocked` is installed and refused by Timon, `refused` is not installable. */
+  export type PluginState = 'available' | 'active' | 'disabled' | 'blocked' | 'refused';
+  /** The tile a `plugins.tile` occupant draws (client API 38). */
+  export type PluginTileValue = {
+    id: string;
+    name: string;
+    category: PluginCategory;
+    /** A provider's logo key, read with `BrandMark`; `null` for any other plugin. */
+    brand: string | null;
+    /** The plugin's own picto (an address Timon serves, or a `data:` URL); `null` when it has none. */
+    iconUrl: string | null;
+    /**
+     * The catalog's picture of the plugin (an address Timon serves), in full
+     * colour: draw it first, and fall back to the rest when it is `null` or
+     * fails to load.
+     */
+    imageUrl: string | null;
+    size: 'sm' | 'md' | 'lg';
+  };
+  /** The row a `plugins.row` occupant draws (client API 38). */
+  export type PluginRowValue = {
+    plugin: {
+      id: string;
+      name: string;
+      description: string | null;
+      category: PluginCategory;
+      publisher: string | null;
+      trust: MarketplaceTrust | null;
+      state: PluginState;
+      version: string | null;
+      /** The newer version waiting to be applied. */
+      update: string | null;
+      /** Why it is not running or not offered, already worded. */
+      refusal: string | null;
+      /** Timon revoked it: `refusal` reads in red, it must not run. */
+      revoked: boolean;
+      installs: number | null;
+      /** Part of Timon Pro; absent from older hosts. */
+      pro?: boolean;
+    };
+    /** The tile of this plugin, `plugins.tile` included: a React node, to place as given. */
+    tile: unknown;
+    /** The words under the description, already in the reader's language. */
+    meta: string[];
+    /** A compact row: the modules of Timon. */
+    dense: boolean;
+    /** A short row, in a shelf of Discover: no trust badge beside the name. */
+    bare?: boolean;
+    /** How many lines the description may take; one when absent. */
+    lines?: 1 | 2;
+    /** The words searched, to mark where they stand; absent outside a search. */
+    highlight?: string[];
+    /** The plugin's page in the app. */
+    href: string;
+    open(): void;
+    /** The row's one action (a switch, Install, Update): a React node Timon drew; `null` when there is none. */
+    action: unknown;
+    /** `card`: the plugin stands in a grid of cards. Absent: a line of a list. */
+    layout?: 'row' | 'card';
+    /** What type of thing this is, in the reader's language, for a list that mixes types. */
+    kindTag?: { type: PluginBrowseType; label: string };
+  };
+  /** The button a `plugins.install` occupant draws (client API 38). */
+  export type PluginInstallButtonValue = {
+    id: string;
+    name: string;
+    /** `reading`: the package is being downloaded and checked, before the consent sheet. */
+    step: 'install' | 'reading' | 'update' | 'installed';
+    /** Opens Timon's consent sheet; `null` when not the reader's to do. */
+    run: (() => void) | null;
+    size: 'md' | 'lg';
+  };
+  /** The empty state a `plugins.empty` occupant draws (client API 38). */
+  export type PluginEmptyStateValue = {
+    title: string;
+    text: string | null;
+    /** `primary`: the way out the screen recommends. */
+    action: { label: string; run(): void; primary?: boolean } | null;
+  };
+  /** One card of the bento at the head of Discover, `plugins.bento` (client API 38). */
+  export type PluginBentoCard = {
+    /** `connectors`, `category:development`, or the id of a plugin put forward. */
+    id: string;
+    kind: 'featured' | 'connectors' | 'subscriptions' | 'skills' | 'voice' | 'category';
+    title: string;
+    text: string | null;
+    /** `accent`: painted solid. `white`: a panel. `tint`: a wash of `hue`. */
+    tone: 'accent' | 'white' | 'tint';
+    /** Degrees of OKLCH. */
+    hue: number;
+    /** Where the card leads; `null` for a plugin that is not there yet. */
+    href: string | null;
+    /** The words of the card's one link; `null` when the title is that link. */
+    linkLabel: string | null;
+    /** A plugin put forward: where it stands here. `null` for any other card, and while the catalog is read. */
+    status: 'installed' | 'available' | 'soon' | null;
+    /** What stands in the way of using it, in the reader's language. */
+    note: string | null;
+    /** The Install button Timon drew, or `null`. */
+    action: unknown;
+    /** What Timon draws under the words. Decorative. */
+    art: unknown;
+    /** Timon's own place for the card in twelve columns, on a wide and on a medium screen. */
+    columns: number;
+    mediumColumns: number;
+    rows: 1 | 2;
+  };
+  /** The cards of `plugins.bento`, in reading order (client API 38). */
+  export type PluginBentoValue = { cards: PluginBentoCard[] };
+  /** The bento of `plugins.bento` (client API 38); `null` outside the slot. */
+  export function usePluginBento(): PluginBentoValue | null;
+  /** What a thing of the marketplace is: an application, an MCP connector, a skill, an AI provider or a look. */
+  export type PluginBrowseType = 'app' | 'mcp' | 'skill' | 'ai' | 'look';
+  /** One chip of `plugins.types` (client API 38). */
+  export type PluginTypeChip = {
+    id: 'all' | PluginBrowseType;
+    label: string;
+    /** `null` for "All", and while the list is read. */
+    count: number | null;
+    href: string;
+    current: boolean;
+  };
+  /** The chips of `plugins.types`, "All" first. */
+  export type PluginTypesValue = { types: PluginTypeChip[] };
+  /** The chips of `plugins.types` (client API 38); `null` outside the slot. */
+  export function usePluginTypes(): PluginTypesValue | null;
+  /** One action of `plugins.pro` (client API 38). */
+  export type PluginProAction = {
+    /** `plans` opens the site's offers, `activate` the licence screen, `offer` the Timon Pro page. */
+    id: 'plans' | 'activate' | 'offer';
+    label: string;
+    href: string;
+    /** Opens in the browser, outside Timon. */
+    external: boolean;
+    /** To call when the link is followed. */
+    select: () => void;
+  };
+  /** The call to Timon Pro of `plugins.pro` (client API 38). */
+  export type PluginProValue = {
+    /** `hero` heads the offer, `band` is the call on Discover, `gate` stands on a Pro plugin's page. */
+    variant: 'hero' | 'band' | 'gate';
+    title: string;
+    text: string;
+    /** Said once a licence is in force, `null` otherwise. */
+    status: string | null;
+    /** Already chosen by the licence and the viewer's rights. */
+    actions: PluginProAction[];
+  };
+  /** The value of `plugins.pro` (client API 38); `null` outside the slot. */
+  export function usePluginPro(): PluginProValue | null;
+  /** The tile of `plugins.tile` (client API 38); `null` outside the slot. */
+  export function usePluginTile(): PluginTileValue | null;
+  /** The row of `plugins.row` (client API 38); `null` outside the slot. */
+  export function usePluginRow(): PluginRowValue | null;
+  /** The button of `plugins.install` (client API 38); `null` outside the slot. */
+  export function usePluginInstallButton(): PluginInstallButtonValue | null;
+  /** The empty state of `plugins.empty` (client API 38); `null` outside the slot. */
+  export function usePluginEmptyState(): PluginEmptyStateValue | null;
+
+  /** What the common card of the Plugins area presents (client API 38). Plugins keep their own pieces. */
+  export type ItemKind = 'connector' | 'skill';
+  /**
+   * `available`: offered, not set up. `connected`: a connector agents can be
+   * given. `attention`: set up, but something waits for the person (`note`).
+   * `ready`: a skill an agent can read.
+   */
+  export type ItemState = 'available' | 'connected' | 'attention' | 'ready';
+  export type AreaItem = {
+    kind: ItemKind;
+    /** Unique within its kind: an MCP server id, a skill id. */
+    id: string;
+    name: string;
+    description: string | null;
+    /** Who made it, in words: a connector's publisher, a skill's origin. */
+    author: string | null;
+    state: ItemState;
+    /** Why it is `attention`, already worded. */
+    note: string | null;
+    /** The agents that hold it. */
+    usedBy: { id: string; name: string }[];
+    /**
+     * The plugin it comes from; `href` is that plugin's page, `null` when this
+     * account has none to open. `author` says it in words.
+     */
+    providedBy?: { id: string; name: string; href: string | null };
+  };
+  /** The tile an `items.tile` occupant draws (client API 38). */
+  export type ItemTileValue = {
+    kind: ItemKind;
+    id: string;
+    name: string;
+    /**
+     * The mark of a connector of the catalog, on its publisher's colour: path
+     * data, or the monogram when `mark` is `null`. `null` for any other item.
+     */
+    logo: { color: string; monogram: string; mark: { viewBox: string; paths: { d: string; fill?: string }[] } | null } | null;
+    /** The hue of a tile without a logo, in degrees. */
+    hue: number;
+    size: 'sm' | 'md' | 'lg';
+  };
+  /** The row an `items.row` occupant draws (client API 38). */
+  export type ItemRowValue = {
+    item: AreaItem;
+    /** The tile of this item, `items.tile` included: a React node, to place as given. */
+    tile: unknown;
+    /** The words under the description, already in the reader's language. */
+    meta: string[];
+    /** The words searched, to mark where they stand; absent outside a search. */
+    highlight?: string[];
+    /** The item's page in the app. */
+    href: string;
+    open(): void;
+    /** The row's one action or state: a React node Timon drew; `null` when there is none. */
+    action: unknown;
+    /** `card`: the item stands in a grid of cards. Absent: a line of a list. */
+    layout?: 'row' | 'card';
+    /** What type of thing this is, in the reader's language, for a list that mixes types. */
+    kindTag?: { type: PluginBrowseType; label: string };
+  };
+  /** The page an `items.page` occupant draws (client API 38). */
+  export type ItemPageValue = {
+    item: AreaItem;
+    /** The large tile, `items.tile` included: a React node. */
+    tile: unknown;
+    /** The banner above the header, `plugins.cover` included: a React node, to place as given. */
+    cover: unknown;
+    back: { label: string; run(): void };
+    /** The item's gesture (connect, give to an agent, open): a React node; `null` when there is none. */
+    action: unknown;
+    tabs: { id: string; label: string; count: number | null }[];
+    tab: string;
+    selectTab(id: string): void;
+    /** The content of the current tab: a React node Timon drew. */
+    body: unknown;
+    /** The column beside it: a React node; `null` when there is nothing to add. */
+    aside: unknown;
+  };
+  /** The tile of `items.tile` (client API 38); `null` outside the slot. */
+  export function useItemTile(): ItemTileValue | null;
+  /** The row of `items.row` (client API 38); `null` outside the slot. */
+  export function useItemRow(): ItemRowValue | null;
+  /** The page of `items.page` (client API 38); `null` outside the slot. */
+  export function useItemPage(): ItemPageValue | null;
+
+  /** The banner a `plugins.cover` occupant draws at the head of a page (client API 38). */
+  export type PluginCoverValue = {
+    kind: 'plugin' | 'connector' | 'skill';
+    id: string;
+    name: string;
+    /** The plugin's declared `cover`, an address Timon serves; `null` without one. Draw it without stretching it, and keep the background when it fails to load. */
+    imageUrl: string | null;
+    /** A CSS `background`: the colours of the plugin, its logo or its category. */
+    background: string;
+    /** The colour that reads on `background`. */
+    ink: '#000000' | '#ffffff';
+    /** The logo as a React node filling its box in `currentColor`: the watermark. */
+    mark: unknown;
+  };
+  /** The banner of `plugins.cover` (client API 38); `null` outside the slot. */
+  export function usePluginCover(): PluginCoverValue | null;
+
+  /** How wide an attachment of a skill reaches, widest first. */
+  export type SkillAttachmentScope = 'global' | 'project' | 'role' | 'agent';
+  /** What an attachment does: a catalogue line, the skill pasted whole, or an exclusion. */
+  export type SkillAttachmentKind = 'include' | 'import' | 'exclude';
+  export type SkillRecipient = {
+    /** The attachment's id, what `change` and `remove` take. */
+    id: number;
+    /** What it reaches, in words. */
+    label: string;
+    /** The project, role or agent it names; `''` at global scope. */
+    target: string;
+    kind: SkillAttachmentKind;
+  };
+  export type SkillRecipientGroup = {
+    scope: SkillAttachmentScope;
+    /** Whether this account may change or remove the rows of the scope. */
+    writable: boolean;
+    kinds: SkillAttachmentKind[];
+    rows: SkillRecipient[];
+  };
+  /** One scope an attachment can be added at. */
+  export type SkillRecipientScope = {
+    scope: SkillAttachmentScope;
+    writable: boolean;
+    kinds: SkillAttachmentKind[];
+    /** The targets still free at this scope; empty at global scope, which has none to name. */
+    targets: { id: string; label: string }[];
+    /** Global scope already holds the skill: nothing left to add there. */
+    taken: boolean;
+  };
+  /** Who receives a skill, what a `skills.recipients` occupant draws (client API 38). */
+  export type SkillRecipientsValue = {
+    /** The skill's id. */
+    skill: string;
+    /** Targets and rights are read only while open: every `writable` is `false` before that. */
+    open: boolean;
+    toggle(): void;
+    /** How many attachments the skill has; `null` until they are read. */
+    count: number | null;
+    /** The last read of the attachments failed. */
+    failed: boolean;
+    /** Widest scope first, a scope without attachments left out. */
+    groups: SkillRecipientGroup[];
+    /** Every scope, widest first. */
+    scopes: SkillRecipientScope[];
+    /** Why controls are greyed, already worded; `null` when no right is known missing. */
+    locked: string | null;
+    busy: boolean;
+    /** Why the last `add` was refused, already worded. */
+    error: string | null;
+    /** Resolves `true` once the attachment is written. */
+    add(scope: SkillAttachmentScope, target: string, kind: SkillAttachmentKind): Promise<boolean>;
+    change(id: number, kind: SkillAttachmentKind): void;
+    remove(id: number): void;
+  };
+  export type SkillHolder = {
+    /** The agent's name, its id. */
+    name: string;
+    /** The name people read. */
+    label: string;
+    role: string | null;
+    project: string | null;
+    /** A mission of this agent is given the skill today. */
+    held: boolean;
+    /** Why it has the skill, or not, when its own control does not say it; already worded. */
+    note: string | null;
+    /** The tools giving the skill would add to it. */
+    adds: string[];
+    /** The tools it would gain, said of a line that does not have the skill. */
+    lacks: string[];
+    /** The line's control (a box, a switch): a React node Timon drew. */
+    control: unknown;
+    /** The id of the control, for the `htmlFor` of the agent's name. */
+    controlId: string;
+  };
+  /** The agents a skill can be given to, what a `skills.holders` occupant draws (client API 38). */
+  export type SkillHoldersValue = {
+    /** The skill's id. */
+    skill: string;
+    /** Every agent this account may see, in reading order. */
+    agents: SkillHolder[];
+  };
+  export type ConnectorAccessAgent = {
+    /** The agent's name, its id. */
+    name: string;
+    /** The name people read. */
+    label: string;
+    /** Its picture: a React node Timon drew. */
+    face: unknown;
+    /** The agent gets the server. */
+    checked: boolean;
+  };
+  export type ConnectorAccessGroup = {
+    /** The project's id; `''` for the agents of no project. */
+    id: string;
+    label: string;
+    agents: ConnectorAccessAgent[];
+  };
+  /** "Who can use it?" of an MCP server, what a `connectors.access` occupant draws (client API 38). */
+  export type ConnectorAccessValue = {
+    /** `all`: every agent gets the server, those created later included. */
+    mode: 'all' | 'some';
+    /** Whether "All of Timon" is one of the choices for this account. */
+    offersAll: boolean;
+    setMode(mode: 'all' | 'some'): void;
+    /** Whether the agents are listed under the choice. */
+    listed: boolean;
+    /** Every agent this account may see, by project, the agents of no project first. */
+    groups: ConnectorAccessGroup[];
+    loading: boolean;
+    failed: boolean;
+    /** A write is under way, or this account may only read. */
+    disabled: boolean;
+    /** Gives the server to these agents, or takes it from them. */
+    check(names: string[], checked: boolean): void;
+  };
+  /** The value of `connectors.access` (client API 38); `null` outside the slot. */
+  export function useConnectorAccess(): ConnectorAccessValue | null;
+  /** The attachments of `skills.recipients` (client API 38); `null` outside the slot. */
+  export function useSkillRecipients(): SkillRecipientsValue | null;
+  /** The agents of `skills.holders` (client API 38); `null` outside the slot. */
+  export function useSkillHolders(): SkillHoldersValue | null;
+
   /**
    * What a widget hands its tab when it is one tab of a stack (client API 19).
    * Register it with `widget.liveCount` so it stays mounted, hidden, behind
@@ -2393,8 +2935,8 @@ declare module '@timon/ui' {
   };
   /**
    * The table of contents a `page.toc` occupant is painted for (client API 15):
-   * the sticky column on the left of a long list page (the Skills and MCP tabs
-   * of Capabilities). `null` outside that slot. The host reads the headings and
+   * the sticky column on the left of a long list page (the Skills and Connectors
+   * spaces of Plugins). `null` outside that slot. The host reads the headings and
    * follows the one in view; a section of a plugin enters the table by its
    * markup alone — an element with an `id` and `data-toc="<label>"`, optionally
    * `data-toc-level="2"` and `data-toc-count="<n>"`.
@@ -2778,6 +3320,138 @@ declare module '@timon/ui' {
   };
   /** The pull request a `kanban.pull.dialog` occupant paints, and the host's gestures (client API 20); `null` outside the slot. */
   export function usePullRequestDialog(): PullRequestDialogValue | null;
+
+  /** A step of a Kanban pipeline, as the daemon answers it (every default applied). */
+  export type KanbanPipelineStep = {
+    id: string;
+    /** A part's chain (`code`, `review`, `merge`, `doc`, or `human`: a step a person runs, no agent), or how the job reaches the forge, once per job and in this order (`open_pr`, `wait_checks`, `wait_remote_review`, `wait_remote_merge`), or a plugin's job step (`<plugin-id>:<kind>`, run by the daemon). */
+    kind: 'code' | 'review' | 'merge' | 'doc' | 'open_pr' | 'wait_checks' | 'wait_remote_review' | 'wait_remote_merge' | 'human' | `${string}:${string}`;
+    /** The step template the step was made from (`<id>@<version>`); the built-in steps come from the built-in templates `code`, `review`, `merge` and `doc`. */
+    template?: string;
+    /** What a step made from a user template does to the chain's Git work, carried from that template; absent on a built-in or an inline step, whose capabilities follow from its kind. */
+    capabilities?: ('none' | 'writes_worktree' | 'merges_branch' | 'opens_pr')[];
+    /** Project role whose agent runs the step; absent on a `wait_*` step, which the daemon runs. */
+    role?: string;
+    /** A named agent that runs a part step instead of the agent of its role (the post); the pipeline then only runs in that agent's project. */
+    agent?: string;
+    instructions: string;
+    output: Record<string, { type: string; required: boolean; values?: string[] }>;
+    /** `approved_by_human` names no field: a person approves the step once its other proofs pass (on `open_pr`, before anything of the job is pushed). `checks_green` (on `wait_checks`) and `pr_merged` (on `wait_remote_merge`) read the forge. */
+    proof: Array<
+      | { id: 'review_verdict'; field: string; equals: string } | { id: 'merged_sha'; field: string } | { id: 'approved_by_human' }
+      | { id: 'checks_green' } | { id: 'pr_merged' }
+      | { id: `${string}:${string}`; field: string; settings?: Record<string, string | number | boolean | string[]> }
+    >;
+    /** Any event may lead to any part step, an earlier one included (a loop). */
+    on: { pass?: string; fail?: string; timeout?: string };
+    /** The step's own rounds: the chain stops the `maxIterations`-th time this step sends the work back to an earlier one, whatever other steps sent back. */
+    maxIterations: number;
+    /** How many times one chain may run this part step, however it reaches it; absent reads as 10. */
+    maxVisits?: number;
+    terminal: boolean;
+    /** `part`: once per code task; `job`: once per job, created by the pilot. */
+    scope: 'part' | 'job';
+    createdBy: 'daemon' | 'pilot';
+    backend?: string;
+    model?: string;
+    fallbackBackend?: string;
+    fallbackModel?: string;
+    /** `wait_checks` and `wait_remote_review`: a failure the forge reports is left to a person (`ask`, absent) or repaired by the daemon (`repair`). */
+    onFail?: 'ask' | 'repair';
+    /** A plugin step's settings, checked against the fields its kind declares. */
+    config?: Record<string, string | number | boolean | string[]>;
+    /** A person's step (`human`): who it waits for, the chain's owner (`owner`, absent) or a named account. */
+    assignee?: 'owner' | { user: string };
+    /** A person's step: hours before it takes its `timeout` transition; absent, it never expires. */
+    deadlineHours?: number;
+  };
+  /** A field a plugin declares, from the closed vocabulary of the output fields. */
+  export type KanbanPipelinePluginField = { type: string; label?: string; values?: string[]; required: boolean };
+  /** The step kinds and proofs plugins provide now (`ctx.kanban.pipelines.registerStepKind` / `registerProof`). */
+  export type KanbanPipelineExtensions = {
+    kinds: Array<{
+      kind: `${string}:${string}`; plugin_id: string; plugin_version: string; label: string; description: string | null; scope: 'job';
+      config_fields: Record<string, KanbanPipelinePluginField>; output_fields: Record<string, KanbanPipelinePluginField>;
+      proofs: Array<{ id: string; field: string }>; writes_remote: boolean;
+    }>;
+    proofs: Array<{
+      proof: `${string}:${string}`; plugin_id: string; plugin_version: string; label: string; description: string | null;
+      field_type: string; settings_fields: Record<string, KanbanPipelinePluginField>;
+    }>;
+  };
+  /** A Kanban pipeline the signed-in account sees: a built-in, or one of its own. */
+  export type KanbanPipeline = {
+    id: string;
+    name: string;
+    version: number;
+    builtin: boolean;
+    steps: KanbanPipelineStep[];
+    /** Who allowed the pipeline to write on a remote, and when: set by the daemon when a step is `open_pr` or a plugin kind that writes remotely (`userId` null for the operator), never by a client. `steps`: the remote-writing steps that decision covers (absent: the `open_pr` steps). */
+    remoteWrites?: { userId: string | null; name: string; at: number; steps?: string[] };
+    /** Which plugin, at which version, provides each plugin kind and proof the steps name: set by the daemon. */
+    plugins?: Record<string, { plugin: string; version: string }>;
+    owner_user_id: string | null;
+    created_at: number | null;
+    updated_at: number | null;
+  };
+  /**
+   * The Kanban pipelines editor (client API 37), the body of the
+   * `/kanban/pipelines` page. The page reads and writes the pipelines, keeps
+   * the selection and one draft per pipeline, and resolves the roles against
+   * the project in context; the occupant of `kanban.pipeline.editor` paints
+   * and calls the gestures.
+   */
+  export type PipelineEditorValue = {
+    /** Built-ins first, in the daemon's order, then the account's own. */
+    pipelines: readonly KanbanPipeline[];
+    loading: boolean;
+    /** Why the list could not be read, in the reader's language; null when it was. */
+    error: string | null;
+    selected: KanbanPipeline | null;
+    select(id: string): void;
+    selectedStepId: string | null;
+    selectStep(id: string): void;
+    /** The project the roles resolve against; null when none is in context. */
+    project: string | null;
+    /** Role → the agent that runs it on `project`; empty without a project. */
+    agents: Readonly<Record<string, string>>;
+    /** The step kinds and proofs plugins provide now, for the "+" after the part stack and the inspector; empty while unread. */
+    extensions: KanbanPipelineExtensions;
+    /** The account may create, change and delete its pipelines (`kanban-pipelines:manage`). */
+    canEdit: boolean;
+    /** The selected pipeline cannot be changed: no right to, or a built-in (duplicate it first). */
+    readOnly: boolean;
+    /** Reads the list again; unsaved changes stay. */
+    reload(): Promise<void>;
+    /** The selected pipeline has unsaved changes; `selected` shows them. */
+    dirty: boolean;
+    /** Every pipeline with unsaved changes: the page keeps one draft per pipeline. */
+    dirtyIds: readonly string[];
+    /** Replaces the selected pipeline's draft whole: keep every field of a step you do not change. */
+    edit(next: { name: string; steps: KanbanPipelineStep[] }): void;
+    /** Saves the selected draft (created, or changed from the version it was read at); false when refused. */
+    save(): Promise<boolean>;
+    /** Drops the selected pipeline's unsaved changes. */
+    discard(): void;
+    /** Settles a conflict: reads the list again, then drops the draft that conflicted (that one only); `saving` is true while it reads, so disable Reload too; false (draft and conflict kept, `writeError` says why) when the read failed. */
+    resolveConflict(): Promise<boolean>;
+    /** Starts a new pipeline with no step, version 0 until saved; `save()` refuses it (false, `writeError` says why) while it has no step. */
+    create(name: string): void;
+    /** Copies a pipeline into a new one of the account, then selects it. */
+    duplicate(id: string, name?: string): Promise<boolean>;
+    /** Deletes one of the account's pipelines: confirm it with the person first. */
+    remove(id: string): Promise<boolean>;
+    /** A write or a conflict reload is running: `edit` changes nothing until it ends, disable your fields. */
+    saving: boolean;
+    /** The last save of a stored pipeline found it changed elsewhere: offer `resolveConflict()`. A refused create is only a `writeError`: the draft stays, rename and save again. */
+    conflict: boolean;
+    /** Why the last write of the selected pipeline was refused, in the reader's language. */
+    writeError: string | null;
+    /** The issues of the last refused save: the path of the field and, for a step, its id. */
+    issues: ReadonlyArray<{ path: Array<string | number>; message: string; step?: string }>;
+  };
+  /** The state of the Kanban pipelines editor, for a `kanban.pipeline.editor` occupant (client API 37); `null` outside the page. */
+  export function usePipelineEditor(): PipelineEditorValue | null;
 
   /**
    * A provider's one status line (client API 16), the same verdict on the list

@@ -19,6 +19,7 @@ import { ShieldAlert, ShieldCheck, Shuffle, Trash2, X } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { cn } from '@/lib/utils';
 import { t } from '@/lib/i18n';
+import { pickableServers, type AccountConnectorsState } from '@/lib/account-connectors';
 import { resolveRole } from '@/lib/roles';
 import {
   asBackend, capabilitiesFor, defaultModelFor, supportedPermissionModesFor, useBackendCatalog, type BackendCatalog,
@@ -29,9 +30,13 @@ import { BrandMark } from '@/components/brand-mark';
 import { ModelPickerPopover, pickLabel, type ModelPick, type ModelPickerTriggerProps } from '@/components/model-picker';
 import { taskModelPick, taskOverrides } from '@/lib/task-model-pick';
 import { runByTitle } from '@/lib/task-runner';
+import { unavailableText } from '@/lib/series-plan-pipelines';
+import type { PipelineUnavailable } from '@/plugins-client/kanban/pipeline-types';
 import { formatSpan, formatStamp, pendingPermissionLine, statusSince } from '@/lib/kanban-card';
 import { useTaskPendingPermission } from '@/lib/pending-permission-events';
 import { MarkMergedSection } from '@/components/mark-merged-section';
+import { TaskApprovalSection } from '@/components/task-approval-section';
+import { HumanStepSection } from '@/plugins-client/kanban/human-step-section';
 import { canMarkMerged } from '@/lib/mark-merged';
 import { DateTimePicker } from '@/components/date-time-picker';
 import { WorktreeDetachSection } from '@/components/worktree-detach-section';
@@ -41,8 +46,9 @@ import { useAttachmentItems } from '@/components/use-attachment-items';
 import { DetailShell } from '@/components/detail-shell';
 import { useTaskForm, type TaskFormAgent, type TaskFormValue } from './task-form-context';
 import {
-  buildBody, buildInitial, formProblems, NO_FALLBACK, PIPELINES, PRIORITIES, tabCounts, tabOfProblem, taskPermissionOptions,
-  TASK_FORM_TABS, TASK_TYPES, type FormProblem, type FormState, type TaskFormTab, type TaskStatus,
+  buildBody, buildInitial, formProblems, NO_FALLBACK, PRIORITIES, projectDefaultChoice, tabCounts, tabOfProblem, taskPermissionOptions,
+  TASK_FORM_TABS, TASK_TYPES, taskPipelineChoices, type FormProblem, type FormState, type TaskFormTab,
+  type TaskPipelineList, type TaskPipelineListed, type TaskStatus,
 } from './task-form-model';
 import {
   AgentPicker, AttachmentsField, BlockedReasonField, ChoiceSelect, type ChoiceOption, ChipToggles, DepsList, DescriptionField, Field,
@@ -50,7 +56,7 @@ import {
 } from './task-form-parts';
 
 type SkillSummary = { id: string };
-type McpSummary = { id: string; name?: string };
+type McpSummary = { id: string; name?: string; source?: string };
 
 /** What the screen passed, completed by the daemon's list (role, avatar, the agent's own model). */
 function mergeAgents(given: readonly TaskFormAgent[], read: readonly TaskFormAgent[]): TaskFormAgent[] {
@@ -71,6 +77,12 @@ export function ProductTaskForm(): ReactElement | null {
   return <TaskForm host={host} />;
 }
 
+/** Why a pipeline cannot run in the task's project, in plain words. */
+function unavailableReason(u: PipelineUnavailable): string {
+  const { key, vars } = unavailableText(u);
+  return t(key, vars);
+}
+
 function TaskForm({ host }: { host: TaskFormValue }): ReactElement {
   const { task, mode } = host;
   const isEdit = mode === 'edit' && !!task;
@@ -80,8 +92,10 @@ function TaskForm({ host }: { host: TaskFormValue }): ReactElement {
   const [readAgents, setReadAgents] = useState<TaskFormAgent[]>([]);
   const agents = useMemo(() => mergeAgents(host.agents, readAgents), [host.agents, readAgents]);
   const [skills, setSkills] = useState<SkillSummary[]>([]);
-  const [mcps, setMcps] = useState<McpSummary[]>([]);
+  const [mcps, setMcps] = useState<{ servers?: McpSummary[]; account_connectors?: AccountConnectorsState }>({});
   const [existingTasks, setExistingTasks] = useState<DepCandidate[]>([]);
+  /** The account's Kanban pipelines, offered after the built-ins. */
+  const [pipelines, setPipelines] = useState<TaskPipelineListed[]>([]);
   const catalog = useBackendCatalog();
   const live = useTaskPendingPermission(isEdit ? task : null);
   const waiting = live.pending ? pendingPermissionLine(live.pending, live.now) : null;
@@ -107,12 +121,14 @@ function TaskForm({ host }: { host: TaskFormValue }): ReactElement {
       read<{ servers?: McpSummary[] }>('/api/ui/mcp', { servers: [] }),
       // Id, title and status only: the board's enrichment is not read here.
       read<{ tasks?: DepCandidate[] }>('/api/ui/tasks?view=deps', { tasks: [] }),
-    ]).then(([ar, sr, mr, tr]) => {
+      read<{ pipelines?: TaskPipelineListed[] }>('/api/ui/kanban/pipelines', { pipelines: [] }),
+    ]).then(([ar, sr, mr, tr, pr]) => {
       if (cancelled) return;
+      setPipelines(Array.isArray(pr.pipelines) ? pr.pipelines : []);
       const list = ar.agents ?? [];
       setReadAgents(list);
       setSkills(sr.skills ?? []);
-      setMcps(mr.servers ?? []);
+      setMcps(mr);
       setExistingTasks((tr.tasks ?? []).map((x) => ({ id: x.id, title: x.title, status: x.status })));
       // The agent list may land after the first paint, with no agent chosen yet.
       setForm((f) => (f.agent_name ? f : { ...f, agent_name: host.defaultAgent ?? firstHostAgent ?? list[0]?.name ?? '' }));
@@ -134,12 +150,41 @@ function TaskForm({ host }: { host: TaskFormValue }): ReactElement {
   }, []);
 
   const agent = agents.find((a) => a.name === form.agent_name) ?? null;
+  // The pipelines read again for the task's agent: the daemon says of each
+  // whether a task on that agent can run it, by the rule it applies to the
+  // creation (the agent's project, or none, where a named code agent's
+  // project counts), so what is offered here is what will be accepted.
+  const pipelineAgent = !isEdit && form.type === 'code' && form.agent_name ? form.agent_name : null;
+  const [agentPipelines, setAgentPipelines] = useState<TaskPipelineListed[] | null>(null);
+  // Until the person picks a pipeline, the form follows the project's default.
+  const pipelinePicked = useRef(false);
+  useEffect(() => {
+    setAgentPipelines(null);
+    if (!pipelineAgent) return;
+    let cancelled = false;
+    fetch(`/api/ui/kanban/pipelines?agent=${encodeURIComponent(pipelineAgent)}`, { cache: 'no-store' })
+      .then((r) => (r.ok ? r.json() as Promise<TaskPipelineList> : { pipelines: undefined }))
+      .then((body) => {
+        if (cancelled || !Array.isArray(body.pipelines)) return;
+        setAgentPipelines(body.pipelines);
+        const preselected = projectDefaultChoice(body.pipelines, body.project_default);
+        if (!pipelinePicked.current) setForm((f) => ({ ...f, pipeline: preselected }));
+      })
+      .catch(() => { /* the plain list stays */ });
+    return () => { cancelled = true; };
+  }, [pipelineAgent]);
   const depsCandidates = useMemo(
     // A finished task is a pointless dependency, unless it already is one.
     () => existingTasks.filter((x) => x.id !== task?.id && (x.status !== 'DONE' || form.deps.includes(x.id))),
     [existingTasks, task?.id, form.deps],
   );
   const counts = tabCounts(form, files.items.length);
+  const pipelineOptions = taskPipelineChoices(agentPipelines ?? pipelines, form.pipeline)
+    .map((c) => ({
+      value: c.value,
+      label: 'labelKey' in c ? t(c.labelKey) : c.label,
+      ...('unavailable' in c && c.unavailable ? { disabledReason: unavailableReason(c.unavailable) } : {}),
+    }));
 
   // The TO DO idea the task carries out, read for its text.
   const todoId = /^[1-9]\d*$/.test(form.todo_id.trim()) ? Number(form.todo_id.trim()) : null;
@@ -273,15 +318,17 @@ function TaskForm({ host }: { host: TaskFormValue }): ReactElement {
           {form.type === 'code' && (
             <SummaryRow label={t('taskForm.pipeline.label')} htmlFor={isEdit ? undefined : ids.pipeline}>
               {isEdit ? (
-                <span title={t('taskForm.pipeline.fixed')} className="truncate">{t(`taskForm.pipeline.${form.pipeline}`)}</span>
+                <span title={t('taskForm.pipeline.fixed')} className="truncate">
+                  {pipelineOptions.find((o) => o.value === form.pipeline)?.label ?? form.pipeline}
+                </span>
               ) : (
                 <ChoiceSelect
                   className={FIELD_PAPER_CLASS}
                   id={ids.pipeline}
                   label={t('taskForm.pipeline.label')}
                   value={form.pipeline}
-                  options={PIPELINES.map((p) => ({ value: p, label: t(`taskForm.pipeline.${p}`) }))}
-                  onChange={(v) => update('pipeline', v)}
+                  options={pipelineOptions}
+                  onChange={(v) => { pipelinePicked.current = true; update('pipeline', v); }}
                 />
               )}
             </SummaryRow>
@@ -542,7 +589,7 @@ function TaskForm({ host }: { host: TaskFormValue }): ReactElement {
                   onKeyDown={onTabKey}
                   className={cn(
                     'inline-flex h-7 items-center gap-1.5 rounded-md px-2.5 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
-                    active ? 'bg-background text-foreground shadow-sm' : 'text-muted-foreground hover:text-foreground',
+                    active ? 'bg-field-page text-foreground shadow-sm' : 'text-muted-foreground hover:text-foreground',
                   )}
                 >
                   {t(`taskForm.tabs.${key}`)}
@@ -562,6 +609,12 @@ function TaskForm({ host }: { host: TaskFormValue }): ReactElement {
         <div className="-mx-5 min-h-0 flex-1 overflow-y-auto px-5 pb-1 pt-1">
           {/* ── General ── */}
           <section {...panel('general')}>
+            {isEdit && task.awaiting_approval && (
+              <TaskApprovalSection approval={task.awaiting_approval} output={task.step_output} onDecided={host.finish} />
+            )}
+            {isEdit && task.awaiting_person && (
+              <HumanStepSection awaiting={task.awaiting_person} onClosed={host.finish} />
+            )}
             {isEdit && canMarkMerged(task) && (
               <MarkMergedSection taskId={task.id} done={task.status === 'DONE'} onMerged={host.finish} />
             )}
@@ -637,7 +690,7 @@ function TaskForm({ host }: { host: TaskFormValue }): ReactElement {
             >
               <ChipToggles
                 label={t('taskForm.mcpServers')}
-                options={mcps}
+                options={pickableServers(mcps, form.extra_mcp_servers)}
                 values={form.extra_mcp_servers}
                 onToggle={(v) => toggleInList('extra_mcp_servers', v)}
                 empty={t('taskForm.noMcpServers')}

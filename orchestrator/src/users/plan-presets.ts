@@ -20,10 +20,11 @@ import { ModelFavoriteSchema } from './model-favorites.js';
  * this module, so a value import would close a cycle. The two assertions below
  * fail to compile the day the lists drift apart.
  */
-const PLAN_PRESET_ROLES = ['orchestrator', 'mission', 'code', 'review', 'merge', 'doc'] as const;
+const PLAN_PRESET_ROLES = ['orchestrator', 'mission', 'code', 'review', 'merge', 'doc', 'research', 'chore'] as const;
 type PresetRole = (typeof PLAN_PRESET_ROLES)[number];
 const everySeriesRole: Record<SeriesPlanRole, PresetRole> = {
   orchestrator: 'orchestrator', mission: 'mission', code: 'code', review: 'review', merge: 'merge', doc: 'doc',
+  research: 'research', chore: 'chore',
 };
 const everyPresetRole: Record<PresetRole, SeriesPlanRole> = everySeriesRole;
 void everyPresetRole;
@@ -42,10 +43,18 @@ const RolesSchema = z.object(
   message: 'a preset sets at least one role',
 });
 
+/** A Kanban pipeline id (`pipeline-definition.ts`): a built-in or one of the
+ *  account's own. Stored as a reference, never checked here: a pipeline
+ *  deleted since is the client's to say (it falls back to `full`, visibly). */
+const PresetPipelineSchema = z.string().regex(/^[a-z][a-z0-9_-]{0,39}$/);
+
 export const PlanPresetSchema = z.object({
   id: z.string().trim().min(1).max(64),
   name: z.string().trim().min(1).max(PLAN_PRESET_NAME_MAX),
   roles: RolesSchema,
+  /** The series pipeline the roles were chosen for. Absent on a preset saved
+   *  before the field, which applies to any pipeline as it always did. */
+  pipeline: PresetPipelineSchema.optional(),
   /** Accepted so a client can send back what it read; never trusted (see the header). */
   updatedAt: z.number().int().nonnegative().optional(),
 }).strict();
@@ -56,7 +65,7 @@ export const PlanPresetsBodySchema = z.object({
 
 export type PlanPresetPair = z.infer<typeof PairSchema>;
 export type PlanPresetRoles = z.infer<typeof RolesSchema>;
-export type PlanPreset = { id: string; name: string; roles: PlanPresetRoles; updatedAt: number };
+export type PlanPreset = { id: string; name: string; roles: PlanPresetRoles; pipeline?: string; updatedAt: number };
 export type PlanPresetInput = z.infer<typeof PlanPresetSchema>;
 
 /** Names compare without case: "Nuit" and "nuit" are the same preset to a person. */
@@ -72,6 +81,12 @@ function canonicalRoles(roles: PlanPresetRoles): PlanPresetRoles {
     if (pair) out[role] = { backend: pair.backend, model: pair.model };
   }
   return out;
+}
+
+/** The pipeline field, absent rather than `undefined`: an older preset
+ *  serialises to the very bytes it had. */
+function pipelineOf(preset: { pipeline?: string }): { pipeline?: string } {
+  return preset.pipeline === undefined ? {} : { pipeline: preset.pipeline };
 }
 
 /** First occurrence wins, by id and by name, order kept. */
@@ -105,8 +120,9 @@ export function stampPlanPresets(
     const previous = before.get(input.id);
     const unchanged = previous !== undefined
       && previous.name === name
+      && previous.pipeline === input.pipeline
       && JSON.stringify(previous.roles) === JSON.stringify(roles);
-    return { id: input.id, name, roles, updatedAt: unchanged ? previous.updatedAt : now };
+    return { id: input.id, name, roles, ...pipelineOf(input), updatedAt: unchanged ? previous.updatedAt : now };
   });
 }
 
@@ -128,6 +144,7 @@ export function parseStoredPlanPresets(raw: string | null | undefined): PlanPres
       id: parsed.data.id,
       name: parsed.data.name,
       roles: canonicalRoles(parsed.data.roles),
+      ...pipelineOf(parsed.data),
       updatedAt: parsed.data.updatedAt ?? 0,
     });
   }

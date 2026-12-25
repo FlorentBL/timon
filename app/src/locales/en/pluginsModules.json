@@ -1,0 +1,27 @@
+{
+  "pluginsModules": {
+    "title": "Timon modules",
+    "subtitle": "Shipped with Timon and updated with it. Turn off the ones you do not use.",
+    "noMatch": "No module matches",
+    "alwaysOnHint": "Timon needs it to work",
+    "group": {
+      "work": "Work",
+      "chat": "Chat and widgets",
+      "connections": "Connections",
+      "machine": "Browser and machine",
+      "foundation": "Foundation"
+    },
+    "reason": {
+      "capability": "Needs {capability} on this machine.",
+      "dependency": "Turn on {module} first.",
+      "degraded": "Part of it is off: {capability} is missing on this machine."
+    },
+    "capability": {
+      "git": "Git",
+      "systemd": "a Linux service manager (systemd)",
+      "containers": "a container engine",
+      "gui": "a graphical session",
+      "grepai": "the Grepai tool"
+    }
+  }
+}

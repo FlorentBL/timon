@@ -420,7 +420,7 @@ export function offerAfterRefusal(missionId: string, refused: RefusedApp, now = 
   if (isTimonItself(refused)) return null;
   const mission = dbApi.getMission(missionId);
   if (!mission || mission.status !== 'running' || isAutonomousMission(mission) || mission.parent_mission_id) return null;
-  const owner: UserRow | undefined = mission.owner_user_id ? dbApi.getUserById(mission.owner_user_id) : undefined;
+  const owner: UserRow | undefined = dbApi.missionAccount(mission.id);
   if (!owner || owner.status !== 'active') return null;
   const state = currentState(mission.agent_name);
   if (!state?.enabled) return null;

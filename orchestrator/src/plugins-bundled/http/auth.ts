@@ -260,6 +260,7 @@ function apiTokenAuth(live: LiveApiToken): RequestAuth {
     actorId: live.actorId,
     permissions: live.permissions,
     missionId: live.token.mission_id,
+    ...(live.pluginOwner ? { pluginOwner: live.pluginOwner } : {}),
   };
 }
 

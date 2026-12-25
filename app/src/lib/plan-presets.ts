@@ -20,9 +20,21 @@ export const PLAN_PRESET_NAME_MAX = 60;
 
 export type PlanPresetPair = { backend: BackendName; model: string };
 export type PlanPresetRoles = Partial<Record<SeriesPlanRole, PlanPresetPair>>;
-export type PlanPreset = { id: string; name: string; roles: PlanPresetRoles; updatedAt: number };
+/** `pipeline`: the series pipeline the roles were saved for (a group's own,
+ *  for a preset saved in a group). Absent on a preset saved before the field,
+ *  which applies to whatever pipeline is chosen, as it always did. */
+export type PlanPreset = { id: string; name: string; roles: PlanPresetRoles; pipeline?: string; updatedAt: number };
 
-const ROLES: readonly SeriesPlanRole[] = ['orchestrator', 'mission', 'code', 'review', 'merge', 'doc'];
+const ROLES: readonly SeriesPlanRole[] = ['orchestrator', 'mission', 'code', 'review', 'merge', 'doc', 'research', 'chore'];
+
+/** The daemon's pipeline id shape (`pipeline-definition.ts`). */
+const PIPELINE_ID = /^[a-z][a-z0-9_-]{0,39}$/;
+
+/** The pipeline field, absent rather than `undefined`: an older preset is
+ *  sent back to the daemon as the very object it read. */
+function pipelineOf(value: unknown): { pipeline?: string } {
+  return typeof value === 'string' && PIPELINE_ID.test(value) ? { pipeline: value } : {};
+}
 
 /** Names compare without case, like the daemon: "Night" and "night" are one preset. */
 export function planPresetNameKey(name: string): string {
@@ -59,20 +71,20 @@ export function readPlanPresets(raw: unknown): PlanPreset[] {
   const out: PlanPreset[] = [];
   for (const item of list) {
     if (!item || typeof item !== 'object') continue;
-    const { id, name, roles, updatedAt } = item as Record<string, unknown>;
+    const { id, name, roles, pipeline, updatedAt } = item as Record<string, unknown>;
     if (typeof id !== 'string' || typeof name !== 'string') continue;
     const clean = cleanRoles(roles);
     if (Object.keys(clean).length === 0) continue;
-    out.push({ id, name, roles: clean, updatedAt: typeof updatedAt === 'number' ? updatedAt : 0 });
+    out.push({ id, name, roles: clean, ...pipelineOf(pipeline), updatedAt: typeof updatedAt === 'number' ? updatedAt : 0 });
   }
   return out;
 }
 
 /**
- * Save `roles` under `name`: a preset of the same name (without case) is
- * replaced in place, keeping its id; otherwise a new one goes to the end.
- * Null when the save cannot be stored: invalid name, no role set, or a new
- * preset beyond the ceiling.
+ * Save `roles` under `name`, with the pipeline they were chosen for: a preset
+ * of the same name (without case) is replaced in place, keeping its id;
+ * otherwise a new one goes to the end. Null when the save cannot be stored:
+ * invalid name, no role set, or a new preset beyond the ceiling.
  */
 export function upsertPlanPreset(
   list: readonly PlanPreset[],
@@ -80,17 +92,42 @@ export function upsertPlanPreset(
   roles: PlanPresetRoles,
   newId: () => string,
   now = Date.now(),
+  pipeline?: string,
 ): PlanPreset[] | null {
   const clean = validPlanPresetName(name);
   const cleanedRoles = cleanRoles(roles);
   if (!clean || Object.keys(cleanedRoles).length === 0) return null;
+  const withPipeline = pipelineOf(pipeline);
   const key = planPresetNameKey(clean);
   const index = list.findIndex((preset) => planPresetNameKey(preset.name) === key);
   if (index >= 0) {
-    return list.map((preset, i) => (i === index ? { id: preset.id, name: clean, roles: cleanedRoles, updatedAt: now } : preset));
+    return list.map((preset, i) => (i === index ? { id: preset.id, name: clean, roles: cleanedRoles, ...withPipeline, updatedAt: now } : preset));
   }
   if (list.length >= PLAN_PRESETS_MAX) return null;
-  return [...list, { id: newId(), name: clean, roles: cleanedRoles, updatedAt: now }];
+  return [...list, { id: newId(), name: clean, roles: cleanedRoles, ...withPipeline, updatedAt: now }];
+}
+
+/** What a preset sends back to the daemon: the stored fields, the date left
+ *  to it; no `pipeline` key on a preset that has none. */
+export function presetBody(preset: PlanPreset): Omit<PlanPreset, 'updatedAt'> {
+  return { id: preset.id, name: preset.name, roles: preset.roles, ...pipelineOf(preset.pipeline) };
+}
+
+/**
+ * The pipeline applying `preset` selects: none to change for a preset saved
+ * without one; the one it names while it still exists (or while the list of
+ * pipelines is not read: nothing is judged before); otherwise `fallback`
+ * (`full` for the series, the series pipeline for a group), and `missing`
+ * names the id that is gone, for the card to say.
+ */
+export function presetPipeline(
+  preset: Pick<PlanPreset, 'pipeline'>,
+  known: readonly string[] | null,
+  fallback: string,
+): { pipeline?: string; missing: string | null } {
+  if (preset.pipeline === undefined) return { missing: null };
+  if (known === null || known.includes(preset.pipeline)) return { pipeline: preset.pipeline, missing: null };
+  return { pipeline: fallback, missing: preset.pipeline };
 }
 
 /** Rename one preset. Null when the name is invalid, the id unknown, or another preset already has that name. */

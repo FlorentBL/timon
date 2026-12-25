@@ -34,6 +34,10 @@ import type {
 import type {
   PluginGoogleDecl as ContractPluginGoogleDecl, PluginGoogleScope as ContractPluginGoogleScope,
 } from './sdk-contract/google.js';
+import type { PluginPresentation as ContractPluginPresentation } from './sdk-contract/manifest.js';
+import type { PluginSkipReason as ContractPluginSkipReason } from './sdk-contract/plugins.js';
+import type { PluginPresentationField } from './manifest.js';
+import type { PluginSkipCode } from './loader.js';
 
 type _ApiVersionMatchesContract = Assert<Equals<typeof PLUGIN_API_VERSION, typeof CONTRACT_PLUGIN_API_VERSION>>;
 type _PluginKindMatchesContract = Assert<Equals<PluginKind, ContractPluginKind>>;
@@ -54,3 +58,10 @@ type _StandalonePermissionsMatchContract = Assert<Equals<StandalonePermission, C
 /** The daemon's `Omit<…> & { kind }` as one object: the contract spells the manifest out flat (TODO #578). */
 type Flatten<T> = { [K in keyof T]: T[K] };
 type _PluginManifestMatchesContract = Assert<Equals<Flatten<PluginManifest>, ContractPluginManifest>>;
+/** The presentation the SDK publishes is the gallery's older fields plus exactly the ones the daemon validates since 29. */
+type _PresentationFieldsMatchContract = Assert<Equals<
+  Exclude<keyof ContractPluginPresentation, 'label' | 'description' | 'author' | 'cover' | 'icon' | 'screenshots'>,
+  PluginPresentationField
+>>;
+/** A refusal code renamed or added on one side only would change what `/api/capabilities` says without the SDK knowing. */
+type _SkipReasonsMatchContract = Assert<Equals<`skipped:${PluginSkipCode}`, ContractPluginSkipReason>>;

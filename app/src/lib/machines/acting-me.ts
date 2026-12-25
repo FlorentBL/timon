@@ -18,12 +18,12 @@ export const readActingAccount: ActingRead = async (target) => {
       void res.body?.cancel().catch(() => {});
       return unknown;
     }
-    const body = await res.json() as { user?: unknown; can?: unknown; prefs?: { scheme?: unknown } | null } | null;
+    const body = await res.json() as { user?: unknown; can?: unknown; prefs?: { scheme?: unknown } | null; hiddenProjects?: unknown } | null;
     const user = parseActingUser(body?.user);
     // The mode that machine keeps for the device's account: read with the
     // account, so a window on it paints that machine's choice, not this one's.
     const scheme = user ? parseScheme(body?.prefs?.scheme) : null;
-    return { machine: target.id, user, can: parseCan(body?.can), ...(scheme ? { scheme } : {}) };
+    return { machine: target.id, user, can: parseCan(body?.can), ...(scheme ? { scheme } : {}), ...(body?.hiddenProjects === true ? { hiddenProjects: true } : {}) };
   } catch {
     return unknown;
   }
