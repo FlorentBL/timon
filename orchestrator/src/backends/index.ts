@@ -453,13 +453,22 @@ function signedInFirst(names: readonly BackendName[]): readonly BackendName[] {
   return ready.length ? ready : names;
 }
 
+/** Does a provider other than `backend` declare `model`, active or not? The catalogue
+ *  only holds the active ones, so the model of a provider turned off has no owner there
+ *  and would pass for a custom slug. */
+function declaredByAnotherProvider(model: string, backend: BackendName | undefined): boolean {
+  const own = backend ? baseBackendId(backend) : undefined;
+  return installedProfiles().some((profile) => profile.id !== own
+    && (profile.models.some((m) => m.slug === model) || !!profile.slugPrefixes?.some((p) => model.startsWith(p))));
+}
+
 /**
  * Where the daemon's own tasks (dreaming, memory capture and synthesis, scoring, the
  * librarian…) run: the first active provider that declared it can serve them (C5
  * `oneShot`), else the default backend. The operator's model setting is honoured when it
- * is a model of that backend (or one the catalogue does not know, which the CLI decides);
- * a model of ANOTHER backend would only fail there, so the provider's declared model, then
- * its catalogue default, takes its place.
+ * is a model of that backend (or one no installed provider declares, which the CLI
+ * decides); a model of ANOTHER backend, even one turned off, would only fail there, so the
+ * provider's declared model, then its catalogue default, takes its place.
  */
 export function oneShotTarget(settingModel: string | null | undefined): { backend: BackendName | undefined; model: string | undefined } {
   const names = signedInFirst(backendNames());
@@ -467,7 +476,9 @@ export function oneShotTarget(settingModel: string | null | undefined): { backen
   const backend = declared?.id ?? tryDefaultBackendName() ?? undefined;
   const wanted = settingModel?.trim() || undefined;
   const owner = wanted ? backendForModel(wanted) : null;
-  if (wanted && (owner === null || owner === backend)) return { backend, model: wanted };
+  if (wanted && (owner === backend || (owner === null && !declaredByAnotherProvider(wanted, backend)))) {
+    return { backend, model: wanted };
+  }
   return { backend, model: declared?.model ?? (backend ? catalogBackend(backend)?.defaultModel ?? undefined : undefined) };
 }
 
