@@ -48,6 +48,25 @@ export function teamReaches(scope: TeamScope, name: string): boolean {
   }
 }
 
+export const TEAM_WRITE_REFUSAL =
+  'a mission of an agent in a team cannot change team membership: it creates agents in its own team '
+  + 'and leaves the team of the others as it is';
+
+/**
+ * Why a caller held to `scope` may not write `team`, or null. `stored` is the
+ * config of the agent written, null for one being created: that one may only
+ * join the caller's team, an existing one only keeps the team it has.
+ */
+export function teamWriteRefusal(
+  scope: TeamScope | null,
+  team: unknown,
+  stored: { team?: string | null } | null,
+): string | null {
+  if (scope === null) return null;
+  const held = stored ? stored.team ?? null : scope.team;
+  return (team ?? null) === held ? null : TEAM_WRITE_REFUSAL;
+}
+
 /**
  * The test a list applies to each row naming an agent for the caller of `req`,
  * or null when the caller is held to no team. A row about no agent (a global

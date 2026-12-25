@@ -882,6 +882,7 @@ Agents & missions:
            --look '{"shape":"round","color":"#d4a373","eyes":"happy","acc":"coffee"}'
                                     (mascot look; --look null clears it)
            --avatar emoji|image|mascot   (head shown; --avatar null = picture, logo, emoji, initial)
+           --team ID                (--team null leaves every team)
     update only: --timeout SECONDS  limit per daemon request or stdin read (default ${AGENT_UPDATE_TIMEOUT_S})
            --restart-missions       also restart the agent's RUNNING missions now. Without it they are
                                     left alone and pick the change (model, permission mode, tools,
@@ -1777,7 +1778,7 @@ const AGENT_CONFIG_KEYS = [
   'backend', 'model', 'permission_mode', 'cwd', 'project', 'role',
   'allowed_tools', 'disallowed_tools',
   'skills', 'mcp_servers', 'excluded_mcp_servers', 'no_account_connectors',
-  'memory_scope', 'look', 'avatar', 'display_name', 'reasoningEffort',
+  'memory_scope', 'look', 'avatar', 'display_name', 'team', 'reasoningEffort',
 ];
 
 /** Pull config flags off argv and return them as a partial AgentConfig.
@@ -1788,6 +1789,7 @@ const AGENT_CONFIG_KEYS = [
  *  JSON field: --look (mascot look object, or null).
  *  --avatar emoji|image|mascot (null clears it).
  *  --display-name TEXT (the name shown on screen; empty or null clears it).
+ *  --team ID (the agent's team; null leaves every team).
  *  --no-account-connectors true|false (seal every claude.ai connector, even undiscovered ones).
  *  --reasoning-effort LEVEL (stored as `reasoningEffort`; the daemon checks it
  *  against the model, `null` or `default` clears it). */
@@ -1840,6 +1842,8 @@ function takeConfigFlags(argv) {
   // Free text, checked by the daemon; an agent cannot be shown as the word `null`.
   const shown = takeFlag(argv, 'display-name');
   if (shown !== undefined) cfg.display_name = shown.trim() === '' || shown === 'null' ? null : shown;
+  const team = takeFlag(argv, 'team');
+  if (team !== undefined) cfg.team = team === 'null' ? null : team;
   // A switch: `--no-account-connectors true` seals every claude.ai connector, `false` lifts it.
   const noAccount = takeFlag(argv, 'no-account-connectors');
   if (noAccount !== undefined) {
