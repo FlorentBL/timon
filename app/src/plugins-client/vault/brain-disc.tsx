@@ -16,9 +16,9 @@ import { machineScopedStorage } from '@/lib/machines/machine-storage';
 import { getLocale, t } from '@/lib/i18n';
 import { loadOnce } from '@/lib/load-once';
 import { dateTimeFormat, formatDateTime } from '@/lib/intl';
+import { VAULT_FOLDER_COLORS_KEY, readFolderColorPicks } from '@/lib/vault-folder-colors';
 import { ALL_VAULTS, VaultSwitcher } from './vault-switcher';
 
-const COLORS_KEY = 'timon-brain-disc-colors';
 const SHOWN_KEY = 'timon-brain-disc-shown';
 const VAULT_KEY = 'timon-brain-disc-vault';
 const VAULT_SEP = '::';
@@ -223,9 +223,9 @@ export default function BrainDisc() {
         : calendarFormats[kind].format(new Date(value)),
       logoMask: VAULT_LOGO_MASK,
       settingsUI: true,
-      folderColors: readMap(COLORS_KEY) as Record<string, string> | undefined,
+      folderColors: readFolderColorPicks(),
       folderShown: readMap(SHOWN_KEY) as Record<string, boolean> | undefined,
-      onFolderColors: (map) => writeMap(COLORS_KEY, map),
+      onFolderColors: (map) => writeMap(VAULT_FOLDER_COLORS_KEY, map),
       onFolderShown: (map) => writeMap(SHOWN_KEY, map),
       onRefresh: () => reloadRef.current(),
     });

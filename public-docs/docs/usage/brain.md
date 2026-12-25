@@ -22,6 +22,10 @@ The selector in the bar shows **one vault**, or **All vaults** to see them side 
 
 A vault whose folder cannot be found (a disk that is not mounted, for example) stays in the list marked *folder not found* and is skipped until the folder is back.
 
+## Folder colours
+
+Brain gives each folder a colour, which you can change under **Folder colours** in the disc's settings. The **Vault graph** (3D) widget uses the same colours, and its full-screen view lists the folders. The widget shows the first vault, so its colours match the disc when that vault is selected.
+
 ## Leave folders out
 
 Each vault has a list of excluded folders. Until you change it, a vault leaves out `.git`, `node_modules`, `.venv`, `venv`, `.obsidian`, `.trash` and `__pycache__`, so the markdown files of a package do not become notes.
