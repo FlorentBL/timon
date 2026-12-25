@@ -1,7 +1,7 @@
 {
   "machineReadiness": {
     "title": "What works on this machine",
-    "why": "Only what this machine decides, as `timon doctor` reports it. Modules you switched off or your licence leaves out are on the Plugins page.",
+    "why": "Only what this machine allows, as timon doctor reports it. A module you switched off, or one your licence leaves out, can still be listed. The Plugins page shows whether it is on.",
     "checking": "Checking this machine…",
     "works": "Works",
     "limited": "Works with limits",

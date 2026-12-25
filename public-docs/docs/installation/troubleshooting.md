@@ -31,7 +31,7 @@ sidebar_position: 10
 
 `timon doctor` and the diagnostic report list what this machine can do, in three groups: **Works**, **Works with limits** and **Not available**. It is worked out once, so both say the same thing. Each line that is not fully working gives its reason and, when there is one, what to do: either the exact command to run yourself, or the statement that nothing on this machine changes it. Timon never runs `sudo` for you and installs nothing from this list.
 
-The list covers only what the machine decides. A module you switched off, or one your licence leaves out, is shown on the Plugins page, not here.
+The list only says what the machine allows. A module you switched off, or one your licence leaves out, can still be listed. The Plugins page shows whether it is on.
 
 ## Diagnostic report and logs
 
