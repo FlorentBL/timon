@@ -25,9 +25,13 @@
  * for it. Its approver is recorded with the `signature` basis instead
  * (`POST /api/plugins/-/rights/:id/spawn-approver`, `timon plugin add
  * --approver`) and counts only while the signature stands for the consent.
+ *
+ * The same person is who the plugin's missions ACT as on Timon's API
+ * (`pluginMissionAccount`): an agent keeps its rights however it is started. The
+ * mission stays the plugin's, and the plugin's own code gains nothing.
  */
 import { CONFIG_FILE, config, loadConfig } from '../config/load.js';
-import { db, dbApi, type UserRow } from '../db.js';
+import { db, dbApi, setPluginMissionAccount, type UserRow } from '../db.js';
 import { mountedPluginStanding, pluginSpawnGrant } from './policy.js';
 
 db.exec(`
@@ -170,6 +174,21 @@ export function pluginSpawnPayer(pluginId: string): { email: string; userId: str
   const sole = dbApi.countActiveSuperadmins() === 1 ? dbApi.getActiveSuperadmin() : undefined;
   return sole ? { email: sole.email, userId: sole.id } : null;
 }
+
+/**
+ * The account a plugin's missions act as, read at each request of theirs. The
+ * grant is asked first: `pluginSpawnPayer` falls back to the single superadmin
+ * when no approver is recorded, and an approval withdrawn records none, so
+ * without it the withdrawal would hand the missions left running to that
+ * superadmin instead of ending their rights.
+ */
+export function pluginMissionAccount(pluginId: string): UserRow | null {
+  const grant = pluginSpawnGrant(pluginId);
+  if (grant === 'denied' || grant === 'none') return null;
+  const payer = pluginSpawnPayer(pluginId);
+  return payer ? dbApi.getUserById(payer.userId) ?? null : null;
+}
+setPluginMissionAccount(pluginMissionAccount);
 
 /**
  * Whom `timon plugin add --approve-spawn` approves for. The CLI holds the

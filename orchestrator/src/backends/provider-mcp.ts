@@ -23,6 +23,7 @@ import { ASK_MCP_FORMS_ONLY_ENV, ASK_MCP_SERVER, CLAUDE_PERMISSION_PROMPT_TOOL, 
 import { CHROME_DEVTOOLS_MCP_KEY, chromeDevtoolsMcpEntry } from '../browser-mcp.js';
 import { getMcp, grepaiMcpEntry, resolveLaunchServers, listMcp, isDiscoveredMcp, isBridgedStdioMcp, isGoogleMcpServer } from '../mcp.js';
 import { loadConfig } from '../agent-config.js';
+import { accountConnectorsBlocked } from '../account-connectors.js';
 import { isInjectedMcpServer } from '../injected-mcp.js';
 import { mcpRelayLaunchTarget } from '../mcp-relay.js';
 import { startStdioBridge } from '../mcp-stdio-bridges.js';
@@ -244,13 +245,15 @@ export async function providerMcpPlan(input: {
     permissionTool: permissionPrompt && spawn.timonMcp !== false ? CLAUDE_PERMISSION_PROMPT_TOOL : null,
     preApprovedTools: Object.freeze([...claudeAskToolNames(), ...PRE_APPROVED_MCP_TOOLS, ...configuredPreApprovedMcpTools(settingStr('TIMON_PREAPPROVED_MCP_TOOLS'))]),
     excludedServers: Object.freeze(seal ? listMcp().flatMap((summary) => {
-      const sealedFamily = cfg.no_account_connectors === true && summary.source === 'claude_ai';
+      const sealedFamily = summary.source === 'claude_ai' && (cfg.no_account_connectors === true || accountConnectorsBlocked());
       if (!isDiscoveredMcp(summary) || !(sealedFamily || cfg.excluded_mcp_servers?.includes(summary.id))) return [];
       const full = getMcp(summary.id);
       const name = full?.transport.type === 'external' ? full.transport.claude_key : summary.name || summary.id;
       return isInjectedMcpServer(name) ? [] : [name];
     }) : []),
-    allAccountConnectorsExcluded: seal ? cfg.no_account_connectors === true || allAccountConnectorsExcluded(cfg.excluded_mcp_servers ?? []) : false,
+    // The global switch holds with or without a seal: a probe must not load them either.
+    allAccountConnectorsExcluded: accountConnectorsBlocked()
+      || (seal ? cfg.no_account_connectors === true || allAccountConnectorsExcluded(cfg.excluded_mcp_servers ?? []) : false),
     commandPolicy: COMMAND_POLICY,
   });
 }

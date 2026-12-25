@@ -69,7 +69,7 @@ export function ComputerUseAllApps({
                   aria-checked={mode === option.value}
                   data-computer-use-unlisted-option={option.value}
                   onClick={() => onModeChange(option.value)}
-                  className={`rounded px-2 py-0.5 text-[11.5px] ${mode === option.value ? 'bg-background font-medium shadow-sm' : 'text-muted-foreground hover:text-foreground'}`}
+                  className={`rounded px-2 py-0.5 text-[11.5px] ${mode === option.value ? 'bg-field-page font-medium shadow-sm' : 'text-muted-foreground hover:text-foreground'}`}
                 >
                   {t(option.label)}
                 </button>
@@ -136,7 +136,7 @@ export function ExcludedAppsDialog({ initial, onCancel, onSave }: {
               onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); add(); } }}
               placeholder={t('editPage.computerAllAppsExcludedAdd')}
               aria-label={t('editPage.computerAllAppsExcludedAdd')}
-              className="h-8 min-w-0 flex-1 rounded-md bg-muted px-2.5 text-[12.5px] outline-none placeholder:text-muted-foreground/70 focus-visible:ring-2 focus-visible:ring-ring [@media_(pointer:coarse)]:text-[16px]"
+              className="h-8 min-w-0 flex-1 rounded-md bg-field px-2.5 text-[12.5px] outline-none placeholder:text-muted-foreground/70 focus-visible:ring-2 focus-visible:ring-ring [@media_(pointer:coarse)]:text-[16px]"
               data-computer-use-excluded-input
             />
             <Button type="button" size="sm" variant="outline" className="h-8" onClick={add} disabled={!text.trim()}>

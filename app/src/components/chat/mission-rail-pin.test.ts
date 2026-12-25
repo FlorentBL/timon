@@ -171,3 +171,40 @@ test('the Archives view offers no pin', async () => {
     await ui.unmount();
   }
 });
+
+test('the list follows its own props: the chat around it renders without redrawing its rows', async () => {
+  await (domReady ??= setupDom());
+  const React = await import('react');
+  install('React', React);
+  const { createRoot } = await import('react-dom/client');
+  const { MissionRail } = await import('./mission-rail');
+  // Read by each render of the list, and by nothing else.
+  let reads = 0;
+  const archiveScope = { get project() { reads += 1; return 'demo'; } };
+  const props = {
+    agentId: 'demo.main', missions: [mission('m-1', 'First')], currentMissionId: null,
+    onPick: () => {}, onNew: () => {}, archiveScope,
+  };
+  let renderChat: () => void = () => {};
+  function Chat({ missions }: { missions: MissionSummary[] }) {
+    const [, again] = React.useReducer((n: number) => n + 1, 0);
+    renderChat = again;
+    return React.createElement(MissionRail, { ...props, missions });
+  }
+  const host = document.createElement('div');
+  document.body.appendChild(host);
+  const root = createRoot(host);
+  try {
+    await React.act(async () => { root.render(React.createElement(Chat, { missions: props.missions })); });
+    await waitUntil(React.act, () => host.querySelectorAll('[data-mission-row]').length === 1, 'the row');
+    reads = 0;
+    await React.act(async () => { renderChat(); });
+    assert.equal(reads, 0, 'the list did not render');
+    await React.act(async () => { root.render(React.createElement(Chat, { missions: [...props.missions, mission('m-2', 'Second')] })); });
+    await waitUntil(React.act, () => host.querySelectorAll('[data-mission-row]').length === 2, 'the new row');
+    assert.ok(reads > 0, 'a new mission renders it');
+  } finally {
+    await React.act(async () => { root.unmount(); });
+    host.remove();
+  }
+});

@@ -43,7 +43,7 @@ const CATALOG: BackendCatalog = {
 
 type Call = { backend: string; model: string; contextMode: SwitchContextChoice };
 
-async function mount() {
+async function mount(catalog: BackendCatalog = CATALOG) {
   const { JSDOM } = await import('jsdom');
   const dom = new JSDOM('<div id="root"></div>', { url: 'http://localhost/chat', pretendToBeVisual: true });
   const saved = new Map<string, PropertyDescriptor | undefined>();
@@ -64,7 +64,7 @@ async function mount() {
   install('fetch', async (input: string) => {
     const url = String(input);
     const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
-    if (url.includes('/api/ui/backends/catalog')) return json(CATALOG);
+    if (url.includes('/api/ui/backends/catalog')) return json(catalog);
     if (url.endsWith('/api/ui/prefs/model-favorites')) return json({ favorites: [] });
     if (url.includes('/switch-preview')) {
       previews.push(url);
@@ -138,8 +138,12 @@ async function mount() {
   return { React, render, openMenu, until, rows, row, rail, button, chip, confirmation, click, key, $, calls, efforts, previews, unmount };
 }
 
-async function withMenu(props: Record<string, unknown>, body: (m: Awaited<ReturnType<typeof mount>>) => Promise<void>): Promise<void> {
-  const m = await mount();
+async function withMenu(
+  props: Record<string, unknown>,
+  body: (m: Awaited<ReturnType<typeof mount>>) => Promise<void>,
+  catalog?: BackendCatalog,
+): Promise<void> {
+  const m = await mount(catalog);
   try {
     await m.render(props);
     await m.openMenu();
@@ -159,6 +163,23 @@ test('the chip opens the picker on the account of the next turn, with the thinki
     assert.ok(slider, 'the thinking slider');
     assert.equal(slider.value, '3', 'the stop of "high"');
   });
+});
+
+test('a versioned model keeps the thinking control with the built-in entries gone from the list', async () => {
+  const versionedOnly: BackendCatalog = {
+    defaultBackend: 'claude',
+    backends: [{
+      id: 'claude', label: 'Claude', vendor: 'Anthropic', brand: 'anthropic', defaultModel: 'claude-opus-5-6',
+      slugPrefixes: ['claude-'],
+      models: [{ slug: 'claude-opus-5-6', label: 'Opus 5.6' }],
+      unlistedReasoningLevels: { opus: LEVELS },
+    }],
+  };
+  await withMenu({ model: 'claude-opus-5-6', reasoningEffort: 'high' }, async (m) => {
+    const slider = m.$<HTMLInputElement>('input[type="range"]');
+    assert.ok(slider, 'the thinking slider');
+    assert.equal(slider.value, '3', 'the stop of "high"');
+  }, versionedOnly);
 });
 
 test('same engine: the confirmation applies the model as is, and drops a level the new model does not know', async () => {

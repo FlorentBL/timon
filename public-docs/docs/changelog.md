@@ -7,6 +7,132 @@ slug: /changelog
 
 Published Timon releases. Preview changes are shown in the app when you install a release candidate.
 
+## 0.1.18 — 2026-12-23
+
+### Highlights
+- A new model pool picks a working account and model at each launch, choosing the one of the right level with the most quota left.
+- Talk with your agents by voice on your ChatGPT subscription, through the Codex CLI and with no API key (experimental).
+- Voice conversations have a new sphere, a small sun in your theme's colours that moves with the sound of both voices, on a phone as on a computer.
+- A new Local LLM mode adapts an agent to a model running on your own machine, with memory presets from compact to wide.
+- A mission or a Kanban task can start with a shorter Timon preamble, or none if your account may set the agent's prompt.
+
+### Added
+- The composer's permission shield now changes the mode of an ACP agent that announces its own modes, such as Mistral Vibe, during a mission, and says when the agent kept its own.
+- An agent can be set to `prompt_mode: "bare"` in its configuration: it is sent only its own system prompt, without Timon's preamble, identity, role, skills or memory, which keeps small local models fast.
+- A new **Block all account connectors** switch on an agent's MCP servers card cuts every claude.ai connector at once, including ones Timon has not discovered yet.
+- Experimental: the GPT-Live voice conversation runs on your ChatGPT subscription through the Codex CLI, with no API key (Settings → Interface → Voice dictation).
+- A job's open pull request can now receive the commits merged into the job's branch afterwards, without closing it: `timon pr land` pushes them (never forced), and the job's row in Jobs shows how many are waiting and offers a push icon.
+- A blocked Kanban card now says how long the task has been blocked, and the task form shows when the task was created and since when it has its current status.
+- The agent editor has a "Local LLM mode" switch in the LLM tab, and Settings has a "Local LLM" page with memory presets (compact, balanced, wide) and per-feature overrides.
+- A mission or a Kanban task can be launched with a shorter Timon preamble: `--preamble minimal` keeps the safety rules and drops the tool tables, `none` drops it entirely for accounts that may set the agent's prompt (`timon spawn`, `timon task create`, and the `preamble` field of `mission_spawn` and `kanban_add`).
+- On a plan with several accounts, a conversation's menu now has **Share…** to open it read-only to another account, a **Shared with me** card lists what others shared with you, and a shared conversation opens without a composer, saying whose it is.
+- **Settings → AI models → Auto switch** has a model pool: list several accounts and models, and Timon picks a working one of the right level with the most quota left at each launch, instead of stopping when a single fallback is unavailable too.
+- Plugins: `ctx.missions.spawn` takes `newConversation: true` to start a mission on a conversation of its own instead of continuing the agent's latest one for the plugin (plugin API 36).
+- Plugins: a mission that only reads can leave a few messages in the inbox of the agents its plugin lists, marked as outside content (`readOnly: { agentMessages }`, plugin API 35). From a background job, the messages go to the account that accepted it in Timon, for the agents it was shown.
+- A plugin's sheet in Plugins can now allow it to read the Kanban of a project you choose, and withdraw that access project by project.
+- A routine can now name the agent that runs its tasks, the project's orchestrator included, without being handed to the agent the project assigns that task type to (`timon routine create --strict-agent`, `strict_agent` in the routine tools, or `strictAgent` from a plugin's `ctx.routines`).
+- The routine and trigger editors now have an "Only this agent runs…" option under the agent, so the tasks stay on the agent you pick instead of being reassigned by the project's roles: the routine editor tells you when that agent can't run them, a trigger's task stays blocked until you pick another one, and the task type is hidden while the option is on for an agent it no longer matters to, such as the orchestrator.
+- A task can now be pinned to the agent it names, so that it is never rerouted to another one: pass `strict_agent` to `kanban_add`, `--strict-agent` to `timon task create`, or `strictAgent` from a plugin.
+- A trigger or incoming webhook that creates a task can now keep it on the agent it names, never rerouted by the project's roles: set `strict_agent` on its task action, or pass `--strict-agent` with `timon trigger create --task-agent`.
+- Experimental: in a voice conversation on a phone, Timon keeps the screen on, offers to tap to hear the voice when the device does not play it, and notes in its log why.
+- Experimental: the GPT-Live voice conversation has a speaking pace setting (calm, normal or fast), and by default the voice now talks at a livelier, natural pace.
+
+### Fixed
+- `timon agent update` no longer stops the agent's running missions: they keep going and pick the change up at their next start, and the command says how many; `--restart-missions` restarts them now.
+- On the Agents canvas, a project with no orchestrator now has a node of its own that its agents hang from, instead of leaving them floating.
+- Listing an Antigravity (or other ACP agent) model catalogue no longer leaves an empty conversation in the agent's history each time: the probe closes its session and opens it in a throwaway folder.
+- When one model group of an Antigravity account runs dry, only that group is sidelined and the account's other models keep serving.
+- An Antigravity agent's shell command now gets the full permission card (its command, "Allow for this session", "Always allow", "Paste into terminal"), and its MCP calls and file edits follow the agent's allowed and disallowed tools.
+- The Antigravity usage gauge works again with Antigravity CLI 1.6, which no longer answered the quota request.
+- The Antigravity page in Settings now shows the installed `agy` version instead of leaving the Version row empty.
+- Files downloaded by a mission in the built-in browser are now deleted when that mission's browser session closes, instead of piling up in the browser panel until the limit of 100 downloads is reached.
+- In the built-in browser, a key press or a field fill that an agent sends too late or loses the reply to is now reported as an unknown outcome to check on the page, instead of risking a repeated Enter or a second fill.
+- Summaries, titles and memory jobs set to Haiku now really run on Haiku instead of Sonnet, so they finish faster and use far less of your Claude plan.
+- A Claude-CLI provider pointed at another vendor's endpoint (Z.ai, Kimi, a local server) no longer tells its model that account connectors are available.
+- A conversation can now open the files attached to an idea it lists, not only the mission that runs a task carrying that idea.
+- On Windows, Timon now finds Cua Driver installed with `CUA_DRIVER_RS_INSTALL_DIR` or `CUA_DRIVER_RS_HOME` (or in its default package folder), and `computer_open_app` starts Microsoft Store applications such as Calculator without Cua Driver instead of opening File Explorer.
+- With several desktop windows open on different machines, every window keeps answering after you switch the machine of one of them.
+- `timon doctor` no longer reports Docker as usable when its daemon is unreachable, which Docker 26 signals with an empty server version instead of an error.
+- With mission isolation on, a folder a Codex mission could not read or list no longer raises a card asking to let the agent write in it.
+- With mission isolation on, a mission can start Codex installed by OpenAI's install script (under `~/.codex/packages`) instead of failing with "Operation not permitted", while the Codex sign-in stays out of its reach.
+- Under mission isolation, the agent of a Kanban task that carries a TO DO idea can now open that idea's attachments (read-only), instead of getting "Permission denied" on the paths `project_todo_attachments_list` gives it.
+- A Google account no longer asks to be reconnected by mistake when several agents refresh its access at once or when you reconnect it while a refresh is running, and connecting an account that was already connected keeps the access your plugins rely on.
+- The Google tools your granted access cannot serve are now also hidden from agents on ACP backends, and a tool Google adds that Timon does not know yet is hidden after its first sighting.
+- When Timon gives up restarting a crashing code index watcher, the project's index line now offers **Rebuild the grepai index**, so a damaged index can be repaired without deleting `.grepai` by hand.
+- Hermes agents now start on macOS when mission isolation is enforced: Hermes' Python cache is kept in a Timon folder that missions can write, instead of `~/.cache`, so "Native session unavailable" no longer appears at the first message.
+- With Hermes 1.x, the Allow / Deny card for a tool that needs approval now appears in the chat instead of Hermes waiting five minutes and giving up.
+- The reasoning effort of a versioned Claude model (such as `claude-opus-5-6`) can be set again when the built-in Claude models are hidden or removed from the list.
+- A hook that prints a lot of text no longer bloats the database: the output it reports in a mission is now cut at 4 KB per text and marked as truncated (adjustable with `TIMON_HOOK_OUTPUT_MAX_BYTES`).
+- On iPhone and iPad, in the home-screen app, opening the keyboard no longer pushes the chat composer off the top of the screen.
+- A Kanban task whose turn ends on a usage limit now moves to the quota wait right away, instead of staying "In progress" for minutes.
+- Pushing and fetching over HTTPS now uses your Git credential helper on macOS. When Git finds no credentials, the error says what to check.
+- MCP servers with variables no longer stop starting once about 24 missions run at once: their limit now follows the parallel tasks, can be set in Settings, and frees the servers of ended missions first.
+- When an MCP server sends you to a web page to finish a step, the confirmation card now says when that step is done, so you know you can accept it.
+- Menus, drop-downs and tooltips no longer open under the macOS traffic lights or the Windows and Linux window buttons, and the full-screen series graph no longer starts under the traffic lights.
+- A background job a mission started keeps its access to Timon when a later message or a child mission's return relaunches the mission, instead of failing with `401 unauthorized`; its access still ends with the mission.
+- On a phone, the chat stays fluid while an agent works, even with hundreds of conversations in the list.
+- On a phone, the top bar no longer comes back and leaves by itself while an answer is being written.
+- Pi models you saved or starred keep their thinking levels and context size in the model picker, and Pi's model list is also read when it arrives coloured or on the error stream (Windows).
+- Pi: starting a mission or listing models on a machine where Pi is not installed now says so, instead of failing with an obscure error.
+- An agent started in the background by a plugin keeps its rights: it can message other agents, create tasks and delegate as if the person who allowed the plugin had started it, until they withdraw the approval.
+- A provider pack's OpenAI Responses profile on the Codex provider now launches its missions. A pack profile on Claude Code, which could never launch, is shown as unavailable with its reason.
+- An app added to the home screen now shows an unread badge on its icon when a push notification arrives while it is closed, and clears it once you open the notification or read everything.
+- Qwen Code missions now receive your remote (HTTP) MCP servers, not only the local ones.
+- A read-only mission on Claude Code now signs in with the Anthropic key granted to its agent in the vault, while still receiving none of the agent's other secrets.
+- A read-only mission, such as one a support plugin starts from a message, no longer loads your own instruction files, Claude Code memory, hooks or settings, nor the project's `CLAUDE.md` or `AGENTS.md`, on Claude Code and Codex.
+- A Hermes Gateway agent whose gateway reports an error (an expired login on its machine, for instance) no longer switches silently to a local model under its own name: the failure stays in the thread with its reason, and the agent stays on its gateway.
+- A task stopped at the review limit no longer tells you to unblock it, which was refused: it now says to mark it as merged if the work is good, or to create a new task, and dragging it back to Pending shows that message instead of an HTTP 409.
+- A routine assigned to a project's orchestrator now runs under that orchestrator, instead of being handed to the agent pinned to its task type, which could not create the tasks the routine asks for.
+- Testing a routine for real now opens the same task as its schedule, with its MCP servers, skills and allowed tools, and the dry run lists them.
+- A task or routine whose account is signed out or deleted no longer leaves an empty conversation at each attempt: it waits, tells you once, and starts by itself when the account works again.
+- On an instance with several administrators, a plugin allowed by its signature can now be given the administrator whose subscription its background missions use, from its sheet (**Use my subscription**) or with `timon plugin add <spec> --approver <email>`; before, those missions were refused.
+- The Skills page no longer logs a duplicate-key error when a plugin skill is installed twice, and the extra copy is now marked as shadowed.
+- An agent that closes its Kanban task is no longer stopped a second later in the middle of its final answer: the mission now stops once its current turn has ended, and a task reopened meanwhile keeps running.
+- The task form no longer says a task without its own permission mode inherits it from the agent: the choice now reads **Project role or agent**, since the project role's mode comes first.
+- On Debian and Ubuntu, `timon upgrade` no longer fails when outdated package lists hide a new dependency.
+- The 3D vault graph is centred and fits its frame on high-density screens such as tablets and Retina displays, in the dashboard widget and in its expanded view.
+- A reply addressed to a finished task's conversation whose worktree was already removed is no longer retried every 30 seconds forever, filling the conversation with "launch refused" notices.
+- On Windows, a command a Codex mission started in the background now keeps running after the turn ends, until the mission ends, as on Linux and macOS.
+- On Windows, the app no longer freezes a few seconds after the embedded browser restores a signed-in tab; a window that stops responding now offers to reload, and the app restarts itself if its cookie store stays stuck.
+- On Windows, when the session's data protection (DPAPI) is locked, Timon now says so after about 15 seconds instead of timing out after 180 seconds, and tells you to sign out of Windows and back in, which `timon service status` and the daemon log also state.
+- On Windows, the index watcher of a project no longer makes console windows flash each time it runs git.
+- On Windows, `timon service install` run before the app was ever opened now starts the web interface on the port the desktop expects, instead of a daemon with no interface.
+- Finished tasks' worktrees that contain a submodule are now cleaned up on machines where git is not set to English.
+
+### Changed
+- In the built-in browser you now go first when you use an agent's tabs: while you click or type there, the agent can read the page but not change it, and it looks at the page again before going on.
+- Agents no longer see the Google tools your granted access cannot serve: a read-only Gmail, Calendar or Drive hides the writing tools, and `create_filter` and Drive's comment tools are always hidden.
+- With the grepai module switched off, agents no longer get the grepai MCP server or the code index paragraph even in a project that has a .grepai folder, and the doctor stops listing the grepai program.
+- When a mission switches to a third-party provider plugin or runs read-only, background commands from its earlier runs can no longer call Timon.
+- The GPT-Live voice conversation now runs only on your ChatGPT subscription through the Codex CLI: the OpenAI API key connection is removed, and a key you saved stays in the secrets vault, where you can delete it.
+- The sphere of a voice conversation is now a small sun in the colours of your theme. It looks as good on a phone as on a computer, on a light theme as on a dark one, and it moves with the actual sound of your voice and of the assistant's. While you talk, the message box fades back behind it and returns as soon as you want to write.
+
+### Known issues
+- A Kanban task that depends on a `code` task which never gets a merge (no changes to review, or no reviewer) waits indefinitely; remove that dependency to release it.
+- An agent's island card applied to a page other than the one on screen removes the tabs it replaces, but a replaced terminal keeps running: end it from the Terminal page.
+- Chat: pressing Escape to close a dialog while dictating also cancels the dictation and puts the message back as it was before you clicked the mic.
+- Linux: a Hermes agent stops with "Gateway could not start" in a fenced mission; an exception that allows Unix sockets for its agent lets it answer, but then opens every Unix socket of your session to that mission.
+- If your organisation disables third-party MCP servers in Copilot, agents on Copilot cannot use Timon's tools and fall back to the `timon` command.
+- macOS: with mission isolation on, a Claude sign-in made in a terminal without a long-lived token can end up revoked ("OAuth token revoked") once missions have run; create the long-lived token or sign in from Claude's page in the app.
+- macOS: while Timon runs with no session open, Git over HTTPS and `gh` fail in missions; Git over SSH works.
+- Onboarding form details are still in English outside English, French and Simplified Chinese; the step titles are translated.
+- opencode and Hermes have not yet been tried on a tester's own account, so a first mission (Hermes especially) may still fail.
+- opencode decides its own tool permissions: Timon shows no Allow/Deny card for it and cannot restrict what it does. The agent editor says so.
+- Opening the model list of opencode or Hermes leaves one empty session per agent in that agent's own history.
+- Pi has not been tried with a tester's own model provider yet, so a first mission may fail.
+- **Sign in with Chrome** copies cookies only: a site that keeps its sign-in in the page's own storage (many apps built on Firebase) is not signed in by it.
+- **Sign in with Chrome** copies the sign-in into the built-in browser; whether Google keeps it valid there over time has not been verified, and a password or 2FA step has not been tried. Run it again if the session is lost.
+- Uninstalling Timon leaves behind the launchers of the plugin pages installed as apps: uninstall the apps from their plugin's sheet first.
+- **TIM-0034** — The installers are not code-signed: Windows SmartScreen or Smart App Control and macOS Gatekeeper warn about them or block them. On Windows, choose **More info → Run anyway** (turn Smart App Control off in Windows Security if it blocks); on macOS, allow the app in **System Settings → Privacy & Security**.
+- Experimental: in a voice conversation on a phone, the voice may no longer be heard while the screen is locked. Timon keeps the screen on during the call where the browser allows it, and the agent's written answers stay in the chat.
+- Windows: a CLI installed with pnpm or yarn can keep running after Timon stops or crashes; end it from Task Manager, or install it with npm.
+- Windows: a Codex agent in auto or acceptEdits mode cannot `git commit` (Codex keeps `.git` read-only); give its code and merge tasks the bypassPermissions mode, or run them on another backend.
+- Windows: where your organisation blocks Windows PowerShell, the installer cannot update or reinstall Timon and stops on "The check that Timon is stopped in the background did not run"; it stops a new installation the same way when an earlier Timon left its background service on the computer.
+- Windows: installing a new version of the app closes the built-in terminal's shells.
+- Windows, and Linux without Landlock: missions are not fenced and can read Timon's private files; on an installation with several accounts, only superadmins can start missions there.
+- Windows: on a work or school account of a PC joined to Microsoft Entra ID, Windows may refuse to run Timon's background task; Timon then runs only while its window is open.
+- With Pi as the only backend, conversations keep their default title.
+
 ## 0.1.17 — 2026-12-18
 
 ### Highlights

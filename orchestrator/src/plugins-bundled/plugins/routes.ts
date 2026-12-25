@@ -9,6 +9,7 @@
  *   secret generation (shown once), end of a rotation.
  * `/api/plugins/-/install/…` — install from the gallery (`install-routes.ts`).
  * `/api/plugins/-/developer` — the developer-mode switch (`developer-routes.ts`).
+ * `/api/plugins/-/uninstall…` — uninstall from the app (`uninstall-routes.ts`).
  * `/api/plugins/-/policy/:id`, `/api/plugins/-/rights/:id…`, `/api/plugins/-/permission-requests…` —
  *   a plugin's operator grants (missions, HTTP hosts, MCP servers): read, allowed,
  *   withdrawn, requests decided (`permission-routes.ts`).
@@ -24,6 +25,7 @@ import { z } from 'zod';
 import { bundleRouter } from '../../plugins/bundles.js';
 import { registerInstallRoutes } from './install-routes.js';
 import { registerDeveloperModeRoutes } from './developer-routes.js';
+import { registerUninstallRoutes } from './uninstall-routes.js';
 import { registerProviderRoutes } from './provider-routes.js';
 import { registerAcpRegistryRoutes } from './acp-registry-routes.js';
 import { registerPluginPermissionRoutes } from './permission-routes.js';
@@ -97,6 +99,7 @@ function visiblePlugin(req: Request, id: string) {
 export function registerRoutes(router: Router): void {
   // First: `/api/plugins/-/...` must never reach a `:id` route.
   registerInstallRoutes(router);
+  registerUninstallRoutes(router);
   registerDeveloperModeRoutes(router);
   registerProviderRoutes(router);
   registerAcpRegistryRoutes(router);

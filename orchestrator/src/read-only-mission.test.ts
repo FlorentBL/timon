@@ -15,6 +15,7 @@ import { PassThrough } from 'node:stream';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { delimiter, join } from 'node:path';
 import { tmpdir } from 'node:os';
+import { format } from 'node:util';
 import { randomUUID } from 'node:crypto';
 import type { ChildProcessWithoutNullStreams } from 'node:child_process';
 import type { BuildSpawnOpts } from './backends/types.js';
@@ -515,6 +516,38 @@ test('the plugin host starts a read-only mission on a fresh conversation', async
   }
 });
 
+test('two `newConversation` missions of a plugin\'s job share no session, and the default still resumes the latest one', async () => {
+  const { Context } = await import('@deepseek-ai/cordis');
+  const { daemonHost } = await import('./plugins/context.js');
+  const root = new Context();
+  const owner = 'plugin:acme-answers';
+  const start = async (newConversation?: boolean) => {
+    let missionId = '';
+    const run = await recording('', async () => {
+      missionId = await daemonHost(root).missions.spawn({
+        agent: KEEPER, mission: 'answer', channel: owner, ownerUserId: owner, ...(newConversation === undefined ? {} : { newConversation }),
+      });
+    });
+    assert.equal(run.error, undefined);
+    assert.ok(run.spawned);
+    return { missionId, resumed: valueOf(run.args, '--resume'), args: run.args };
+  };
+  try {
+    const first = await start(true);
+    assert.equal(first.resumed, undefined);
+    dbApi.setMissionSession(first.missionId, 'session-of-the-first-request');
+    const second = await start(true);
+    assert.equal(second.resumed, undefined, 'the second request reads nothing of the first');
+    assert.equal(second.args.includes('session-of-the-first-request'), false);
+    assert.equal(isReadOnlySource(dbApi.getMission(second.missionId)?.source_meta), false, 'an ordinary mission, not a read-only one');
+    assert.notEqual(valueOf(second.args, '--permission-mode'), 'plan');
+    dbApi.setMissionSession(second.missionId, 'session-of-the-second-request');
+    for (const asked of [undefined, false]) assert.equal((await start(asked)).resumed, 'session-of-the-second-request');
+  } finally {
+    await root.fiber.dispose();
+  }
+});
+
 test('a read-only mission is told nothing the agent learned or the user wrote about it, and handed no memory or extra folder', async () => {
   const ordinary = await launch(KEEPER, { channel: 'plugin:acme-support' }, { explicitResume: null });
   assert.equal(ordinary.error, undefined);
@@ -633,6 +666,45 @@ test('a claude read-only mission keeps the Anthropic key granted to its agent an
   const other = await launch('claude.reader', READ_ONLY);
   assert.equal(other.error, undefined);
   assert.equal('ANTHROPIC_API_KEY' in other.env, false);
+});
+
+test('no vault value shows in the logs, the errors, the arguments or the journal of a launch', async (t) => {
+  const saved = process.env.ANTHROPIC_API_KEY;
+  delete process.env.ANTHROPIC_API_KEY;
+  const values = ['leak-witness-key-51c0', 'leak-witness-private-51c0'];
+  const key = createSecret({ name: 'ANTHROPIC_API_KEY', value: values[0]!, grants: [`agent:${KEEPER}`] });
+  const personal = createSecret({ name: 'PRIVATE_TOKEN', value: values[1]!, grants: [`agent:${KEEPER}`] });
+  const said: string[] = [];
+  const levels = ['log', 'info', 'warn', 'error', 'debug'] as const;
+  const originals = levels.map((level) => console[level]);
+  for (const level of levels) console[level] = (...args: unknown[]) => { said.push(format(...args)); };
+  t.after(() => {
+    levels.forEach((level, at) => { console[level] = originals[at]!; });
+    if (saved !== undefined) process.env.ANTHROPIC_API_KEY = saved;
+    for (const secret of [key, personal]) deleteSecret(secret.id);
+  });
+  const started = [await launch(KEEPER, READ_ONLY), await launch(KEEPER, SCOPED), await launch(KEEPER)];
+  for (const run of started) {
+    assert.equal(run.error, undefined);
+    assert.equal(run.env.ANTHROPIC_API_KEY, values[0], 'the witness: the value did reach the process');
+  }
+  // A launch that fails on the way: a refused backend, then a process that cannot start.
+  const refused = await launch(KEEPER, READ_ONLY, { backendOverride: 'llmtr' });
+  assert.ok(refused.error);
+  const missionId = randomUUID();
+  const broken = await recording(missionId, async () => {
+    getHost().spawn = (() => { throw new Error('spawn failed'); }) as ReturnType<typeof getHost>['spawn'];
+    await spawnAgent(KEEPER, 'ping', READ_ONLY, { missionId });
+  });
+  assert.ok(broken.error);
+  for (const run of [...started, refused, broken]) {
+    const shown = [
+      run.args.join('\n'), run.prompt, run.stdin, format(run.error ?? ''),
+      JSON.stringify(dbApi.getMission(run.missionId) ?? null), JSON.stringify(dbApi.listEvents(run.missionId)),
+    ].join('\n');
+    for (const value of values) assert.equal(shown.includes(value), false, 'a vault value left the environment');
+  }
+  for (const value of values) assert.equal(said.some((line) => line.includes(value)), false, 'a vault value was logged');
 });
 
 test('a read-only launch journals no vault access for a sign-in value the CLI took elsewhere', async (t) => {

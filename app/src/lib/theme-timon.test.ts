@@ -84,11 +84,71 @@ test('the palette: the website\'s violet-black in dark, beige in light, peach an
   assert.match(dark, /--primary: 24 90% 77\.3%;/);
   assert.match(dark, /--foreground: 30 50% 93\.7%;/);
   assert.match(light, /--surface-0: 33 32% 93\.2%;/);
-  assert.match(light, /--primary: 21 48% 47\.8%;/);
-  const surfaces = (block: string) => [...block.matchAll(/--surface-\d: (\d+) (\d+)%/g)].map((m) => ({ h: Number(m[1]), s: Number(m[2]) }));
-  assert.ok(surfaces(dark).length >= 5 && surfaces(light).length >= 5);
-  for (const { h, s } of surfaces(dark)) assert.ok(h >= 260 && h <= 280 && s >= 10, `violet-black like the site: ${h} ${s}%`);
-  for (const { h, s } of surfaces(light)) assert.ok(h >= 25 && h <= 40 && s >= 30, `beige, not neutral: ${h} ${s}%`);
+  assert.match(light, /--primary: 21 48% 44%;/);
+  const surfaces = [...dark.matchAll(/--surface-\d: (\d+) (\d+)%/g)].map((m) => ({ h: Number(m[1]), s: Number(m[2]) }));
+  assert.ok(surfaces.length >= 5);
+  for (const { h, s } of surfaces) assert.ok(h >= 260 && h <= 280 && s >= 10, `violet-black like the site: ${h} ${s}%`);
+});
+
+test('light: a beige page and frame, white cards, menus, dialogs, fields and panels, a beige hover', () => {
+  const [dark, light] = template('TOKENS').split(':root.light');
+  assert.ok(dark && light);
+  const triple = (name: string): string => new RegExp(`--${name}: ([\\d.]+ [\\d.]+% [\\d.]+%);`).exec(light)?.[1] ?? '';
+  const beige = (name: string) => {
+    const [h, s, l] = (triple(name).match(/[\d.]+/g) ?? []).map(Number) as [number, number, number];
+    assert.ok(h >= 25 && h <= 40 && s >= 20 && l < 95, `--${name} beige, not neutral nor white: ${triple(name)}`);
+  };
+  for (const name of ['surface-0', 'surface-2', 'surface-4', 'surface-sunken', 'chrome']) beige(name);
+  // Cards (surface-1), menus and dialogs (surface-3), then fields and panels.
+  for (const name of ['surface-1', 'surface-3', 'field', 'panel']) assert.equal(triple(name), '0 0% 100%', `--${name} is white`);
+  assert.match(light, /--card: var\(--surface-1\);/);
+  assert.match(light, /--popover: var\(--surface-3\);/);
+  assert.match(light, /--muted: var\(--surface-2\);/, 'the hover of a white row is the beige step');
+  assert.match(light, /--sheet: var\(--surface-0\);/, 'a window that holds panels is painted like the page');
+  // Unset in dark: the components keep the tint they had there.
+  assert.doesNotMatch(dark, /--(field|panel|sheet)(-alpha)?:/);
+
+  // WCAG contrast, on the two surfaces text and fields sit on.
+  const luminance = (hsl: string): number => {
+    const [h, s, l] = (hsl.match(/[\d.]+/g) ?? []).map(Number) as [number, number, number];
+    const light01 = l / 100;
+    const a = (s / 100) * Math.min(light01, 1 - light01);
+    const channel = (n: number) => {
+      const k = (n + h / 30) % 12;
+      const c = light01 - a * Math.max(-1, Math.min(k - 3, 9 - k, 1));
+      return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
+    };
+    return 0.2126 * channel(0) + 0.7152 * channel(8) + 0.0722 * channel(4);
+  };
+  const contrast = (a: string, b: string) => {
+    const [high, low] = [luminance(a), luminance(b)].sort((x, y) => y - x) as [number, number];
+    return (high + 0.05) / (low + 0.05);
+  };
+  for (const surface of ['surface-0', 'surface-1', 'surface-2']) {
+    for (const text of ['foreground', 'muted-foreground']) assert.ok(contrast(triple(text), triple(surface)) >= 4.5, `${text} on ${surface}`);
+  }
+  assert.ok(contrast(triple('primary'), triple('surface-1')) >= 4.5, 'accent text on a card');
+  assert.ok(contrast(triple('primary'), triple('primary-foreground')) >= 4.5, 'the label of a primary button');
+  // A white field on a white card is told by its outline alone.
+  assert.ok(contrast(triple('input'), triple('surface-1')) >= 1.9, 'field outline on a card');
+});
+
+test('without the tokens, a tintable surface paints exactly the tint it replaces', async () => {
+  const { default: postcss } = await import('postcss');
+  const { default: tailwind } = await import('tailwindcss');
+  const { default: config } = await import('../../tailwind.config');
+  const raw = '<div class="bg-panel/40 bg-panel-card/55 bg-field bg-field-page bg-field-ink/[0.06] bg-sheet"></div>';
+  const { css } = await postcss([tailwind({ ...config, content: [{ raw, extension: 'html' }] })]).process('@tailwind utilities;', { from: undefined });
+  const painted = (selector: string): string => new RegExp(`${selector.replace(/[\\/[\]().]/g, '\\$&')} \\{[^}]*?background-color: ([^;\\n]+)`).exec(css)?.[1] ?? '';
+  assert.equal(painted('.bg-panel\\/40'), 'hsl(var(--panel, var(--muted)) / var(--panel-alpha, 0.4))');
+  assert.equal(painted('.bg-panel-card\\/55'), 'hsl(var(--panel, var(--card)) / var(--panel-alpha, 0.55))');
+  assert.equal(painted('.bg-field'), 'hsl(var(--field, var(--muted)) / var(--field-alpha, var(--tw-bg-opacity, 1)))');
+  assert.equal(painted('.bg-field-page'), 'hsl(var(--field, var(--background)) / var(--field-alpha, var(--tw-bg-opacity, 1)))');
+  assert.equal(painted('.bg-field-ink\\/\\[0\\.06\\]'), 'hsl(var(--field, var(--foreground)) / var(--field-alpha, 0.06))');
+  assert.equal(painted('.bg-sheet'), 'hsl(var(--sheet, var(--card)) / var(--sheet-alpha, var(--tw-bg-opacity, 1)))');
+  // The product palette sets none of them: its own light and dark keep their tints.
+  const { THEME_TOKENS_CSS } = await import('@/plugins-client/ui-theme-tokens');
+  assert.doesNotMatch(THEME_TOKENS_CSS, /--(field|panel|sheet)(-alpha)?:/);
 });
 
 test('the glows stay very light, and their floor copy is the package\'s, word for word', () => {

@@ -13,7 +13,7 @@ const POST_TOOL = /^mcp__timon__chat_post_message$/;
 /** The forms server, under its current and its former name. */
 const FORM_TOOL = /^mcp__(?:timon_ask|timon_permission)__(?:question|kanban_plan|ask_user|ask_series_plan)$/;
 /** The tools that show a card, whose `message` is posted above it (`CARD_TOOLS` of the daemon). */
-const CARD_TOOL = /^mcp__timon__(?:terminal_propose|ui_render|secret_request|computer_use_propose|widgets_propose|islands_propose|nav_propose|ui_navigate|workflow_propose|trigger_create)$/;
+const CARD_TOOL = /^mcp__timon__(?:terminal_propose|ui_render|secret_request|computer_use_propose|widgets_propose|islands_propose|nav_propose|ui_navigate|workflow_propose|trigger_create|kanban_pipeline_propose|kanban_step_propose)$/;
 
 /** The input a tool chip describes: without the text the thread already shows. */
 export function chipInput(name: string, input: Record<string, unknown>): Record<string, unknown> {

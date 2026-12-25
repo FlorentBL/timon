@@ -185,7 +185,7 @@ export function PushToggle() {
     }
   }, []);
 
-  const box = 'rounded-xl border border-border/60 bg-card/80 px-4 py-3';
+  const box = 'rounded-xl border border-border/60 bg-panel-card/80 px-4 py-3';
 
   // After the hooks, never before.
   if (!isZoneVisible(caps, 'settings.push')) return null;

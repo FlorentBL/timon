@@ -225,11 +225,15 @@ test('valid typed form: accepted without `questions`', () => {
   assert.equal(validateAskUserPayload({ form }), null);
 });
 
-test('typed form: volet groups accepted, too many distinct groups refused', () => {
+test('typed form: volet groups accepted, one per volet at most', () => {
   const volets = [{ title: 'a', group: 'simple' }, { title: 'b', group: 'complex' }, { title: 'c' }];
   assert.equal(validateAskUserPayload({ form: { kind: 'series_plan', chantier: 'Refonte', volets } }), null);
-  const many = Array.from({ length: 7 }, (_, i) => ({ title: `v${i}`, group: `g${i}` }));
-  assert.match(String(validateAskUserPayload({ form: { kind: 'series_plan', chantier: 'x', volets: many } })), /maximum 6/);
+  // A group is a bloc (slice 12): twelve single-volet groups are a plan, and
+  // the volets' own cap is what refuses more.
+  const twelve = Array.from({ length: 12 }, (_, i) => ({ title: `v${i}`, group: `g${i}` }));
+  assert.equal(validateAskUserPayload({ form: { kind: 'series_plan', chantier: 'x', volets: twelve } }), null);
+  const many = [...twelve, { title: 'v12', group: 'g12' }];
+  assert.match(String(validateAskUserPayload({ form: { kind: 'series_plan', chantier: 'x', volets: many } })), /maximum 12/);
 });
 
 test('typed form with an unknown kind: refused, the kind is cited', () => {

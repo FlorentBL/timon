@@ -9,6 +9,7 @@
   "timon": {
     "id": "example-mascot-pack",
     "apiVersion": 15,
+    "categories": ["appearance"],
     "kind": "behavior",
     "label": "Winter mascot pack",
     "description": "Adds a woolly hat, a scarf, a midnight fur and snowflake eyes to the mascot configurator.",

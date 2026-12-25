@@ -137,6 +137,7 @@ export type McpItem = {
   transport_type: 'stdio' | 'http' | 'external' | 'plugin';
   tools_count: number;
   source?: 'timon' | 'claude_ai' | 'claude_cli';
+  scope?: 'all' | 'agents';
 };
 
 export type AgentTodoStatus = 'pending' | 'in_progress' | 'completed' | 'cancelled';

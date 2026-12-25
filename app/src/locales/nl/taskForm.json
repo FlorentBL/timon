@@ -96,7 +96,7 @@
     },
     "permission": "Toestemming",
     "permissionModes": {
-      "default": "Overgenomen van de agent",
+      "default": "Projectrol of agent",
       "acceptEdits": "acceptEdits",
       "plan": "plan",
       "bypassPermissions": "bypassPermissions"

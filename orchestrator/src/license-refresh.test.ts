@@ -13,7 +13,7 @@ import test from 'node:test';
 import type { DaemonMessage } from './daemon-message.js';
 
 process.env.TIMON_HOME = mkdtempSync(join(tmpdir(), 'timon-license-refresh-test-'));
-const { bootLicenseState, describeRenewFailure, forgetLicenseKey, paidRightsLapse, recordServerContact, startLicenseRefresh, writeLicenseKey } = await import('./license/refresh.js');
+const { bootLicenseState, describeRenewFailure, forgetLicenseKey, paidRightsLapse, recordServerContact, renewLicenseNow, startLicenseRefresh, writeLicenseKey } = await import('./license/refresh.js');
 const { LicenseServerError } = await import('./license/client.js');
 const { overrideBuildInfo } = await import('./build-info.js');
 const { overrideSetupPolicyForTests } = await import('./users/setup-policy.js');
@@ -448,6 +448,17 @@ test('a renewed token this daemon refuses (another machine) turns the licence of
   writeFileSync(LICENSE_FILE, ''); // leave nothing behind for other tests
 });
 
+
+test('a renewal asked for from outside goes through the running loop, one at a time', async () => {
+  activated();
+  clock += 600;
+  const { refresh, calls } = loop([{ status: 200, body: { token: token(clock), refresh: { every: 300, offlineHours: 24 } } }]);
+  await Promise.all([renewLicenseNow(), renewLicenseNow(), refresh.tick()]);
+  assert.deepEqual(calls, ['/api/v1/license/renew']);
+  refresh.stop();
+  await renewLicenseNow();
+  assert.equal(calls.length, 1, 'a stopped loop asks nobody');
+});
 
 test('removing the token revokes cached rights on the local tick', async () => {
   activated();

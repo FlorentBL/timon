@@ -17,7 +17,8 @@ const ATTACHMENTS = [
   { id: 4, skill: 'lint', scope: 'global', target: '', mode: 'include', exclude: false },
 ];
 
-async function mount(ctx: TestContext, opts: { privileged: boolean; manage?: boolean; post?: { status: number; body: unknown } }) {
+/** `occupied`: a plugin holds the slot, so there is no product toggle to click. */
+async function mount(ctx: TestContext, opts: { privileged: boolean; manage?: boolean; occupied?: boolean; post?: { status: number; body: unknown } }) {
   const { JSDOM } = await import('jsdom');
   const dom = new JSDOM('<div id="root"></div>', { url: 'http://localhost/skills', pretendToBeVisual: true });
   const saved = new Map<string, PropertyDescriptor | undefined>();
@@ -61,7 +62,7 @@ async function mount(ctx: TestContext, opts: { privileged: boolean; manage?: boo
   await act(() => root.render(React.createElement(SkillRecipients, { skill: 'lint' })));
   await flush();
   const toggle = document.querySelector('button[aria-expanded]') as HTMLButtonElement;
-  await act(() => { toggle.click(); });
+  if (!opts.occupied) await act(() => { toggle.click(); });
   await flush();
   const select = (label: string) => document.querySelector(`select[aria-label="${label}"]`) as HTMLSelectElement;
   const choose = async (label: string, value: string) => {
@@ -143,6 +144,33 @@ test('a target the daemon does not know is named in the section', async (t) => {
   await w.act(() => { w.button('Attach').click(); });
   await w.flush();
   assert.match(document.querySelector('[role="alert"]')?.textContent ?? '', /The agent role “coder” does not exist/);
+});
+
+test('a plugin in skills.recipients is handed no way around the rights', async (t) => {
+  const { register } = await import('@/lib/plugin-host/slots');
+  const { useSkillRecipients } = await import('./slots-context');
+  let handed: ReturnType<typeof useSkillRecipients> = null;
+  const dispose = register({ slot: 'skills.recipients', pluginId: 'example-occupant' }, () => {
+    handed = useSkillRecipients();
+    return null;
+  });
+  t.after(dispose);
+  const w = await mount(t, { privileged: false, occupied: true });
+  const value = (): NonNullable<ReturnType<typeof useSkillRecipients>> => {
+    assert.ok(handed, 'the occupant reads the value');
+    return handed;
+  };
+  await w.act(() => { value().toggle(); });
+  await w.flush();
+  assert.deepEqual(value().scopes.filter((s) => s.writable).map((s) => s.scope), ['agent']);
+  // Attachment 4 is the global one, which this account may not write.
+  await w.act(async () => {
+    value().change(4, 'import');
+    value().remove(4);
+    assert.equal(await value().add('project', 'beta', 'include'), false);
+  });
+  await w.flush();
+  assert.equal(w.calls.filter((c) => c.method !== 'GET').length, 0, 'no write leaves the host');
 });
 
 test('a row is removed by its id', async (t) => {

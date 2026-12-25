@@ -34,6 +34,11 @@ const { dbApi } = await import('./db.js');
 const { taskMcpServers } = await import('./dispatcher.js');
 const { refreshToolsCacheFromInit } = await import('./mcp.js');
 const { taskIdOfMission } = await import('./browser-project.js');
+const { setSetting } = await import('./settings.js');
+
+// What a task keeps of the connectors is under test: the global switch leaves them in charge.
+delete process.env.TIMON_ACCOUNT_CONNECTORS;
+setSetting('TIMON_ACCOUNT_CONNECTORS', 'allowed');
 
 refreshToolsCacheFromInit({
   tools: [],
@@ -71,9 +76,10 @@ async function launch(source?: { channel: string; meta?: unknown }, mcpServersOv
   const host = getHost();
   const original = host.spawn;
   const child = fakeChild();
-  const seen = { args: [] as string[], missionId: randomUUID() };
-  host.spawn = ((_cmd: string, args: string[]) => {
+  const seen = { args: [] as string[], env: {} as NodeJS.ProcessEnv, missionId: randomUUID() };
+  host.spawn = ((_cmd: string, args: string[], options?: { env?: NodeJS.ProcessEnv }) => {
     seen.args = args;
+    seen.env = options?.env ?? {};
     return child;
   }) as typeof host.spawn;
   try {
@@ -124,6 +130,20 @@ test('a chat mission of the same agent keeps its connectors', async () => {
   const run = await launch();
   assert.equal(disallowed(run.args).includes('mcp__claude_ai_Gmail__*'), false);
   assert.equal(settingsOf(run.args).disableClaudeAiConnectors, undefined);
+});
+
+test('blocked globally: the real launch of a task and of a chat cuts them, requested ones included', async () => {
+  setSetting('TIMON_ACCOUNT_CONNECTORS', null);
+  try {
+    const task = await launchTask(['ext-claude.ai-notes'], ['ext-claude.ai-drive']);
+    assert.ok(['Notes', 'Drive', 'Gmail'].every((name) => disallowed(task).includes(`mcp__claude_ai_${name}__*`)));
+    assert.equal(settingsOf(task).disableClaudeAiConnectors, true);
+    const chat = await launch();
+    assert.equal(settingsOf(chat.args).disableClaudeAiConnectors, true);
+    assert.equal(chat.env.ENABLE_CLAUDEAI_MCP_SERVERS, 'false');
+  } finally {
+    setSetting('TIMON_ACCOUNT_CONNECTORS', 'allowed');
+  }
 });
 
 test('the task of a mission: the row first, then the dispatcher\'s meta only', () => {

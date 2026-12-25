@@ -124,7 +124,7 @@ export function raiseCommandRequest(
     return { reply: { status: 400, body: { error: 'invalid_request', message: 'expected { command: single line, note?, session_id?, message? }' } } };
   }
   const mission = dbApi.getMission(missionId);
-  const owner = mission?.owner_user_id ? dbApi.getUserById(mission.owner_user_id) : undefined;
+  const owner = mission && dbApi.missionAccount(mission.id);
   if (!mission || !owner) {
     return { reply: { status: 409, body: { error: 'no_owner', message: 'this mission has no owner account to show the command to' } } };
   }

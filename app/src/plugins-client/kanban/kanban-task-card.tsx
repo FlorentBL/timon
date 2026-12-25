@@ -1,6 +1,9 @@
 'use client';
 
-import { Clock, GitMerge, Hourglass, Network, Paperclip, ShieldAlert, Square, SquareArrowOutUpRight } from 'lucide-react';
+import { Clock, GitMerge, Hourglass, Network, Paperclip, ShieldAlert, Square, SquareArrowOutUpRight, UserRound } from 'lucide-react';
+import { useContext, type ReactNode } from 'react';
+import { ClampedText } from '@/components/clamped-text';
+import { formatDateTime } from '@/lib/intl';
 import { BoardCard } from '@/components/board-card';
 import { ChatLink } from '@/components/chat/chat-link';
 import { RoleBadge } from '@/components/role-badge';
@@ -22,13 +25,16 @@ import {
   waitingOnCount,
   type PriorityTone,
 } from '@/lib/kanban-card';
+import { waitsForPerson } from '@/lib/kanban-columns';
 import { canMarkMerged } from '@/lib/mark-merged';
+import { approvalPill } from '@/lib/task-approval';
 import { effectiveProgress } from '@/lib/project-todo-tags';
 import { hasSeriesGraph } from '@/lib/series-graph';
 import { taskRunAgent } from '@/lib/task-runner';
 import { useAgentLabels } from '@/lib/agent-label';
 import { cn } from '@/lib/utils';
 import type { CatalogTarget } from '@/components/model-picker';
+import { AnswerStepContext, NeedsYouCard } from './needs-you-card';
 import { MetaBadge, ProgressBadge, UrgencyBadge } from './project-todo-tag-chips';
 import type { ProjectTodo } from './project-todo-types';
 import { TaskLinksBadge } from './task-links-badge';
@@ -44,6 +50,28 @@ const PRIORITY_CLASS: Record<PriorityTone, string> = {
 };
 
 const ICON_BUTTON = 'grid size-6 place-items-center rounded-md text-muted-foreground transition-colors hover:bg-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring';
+
+/** A free text of the card: three lines at most until it is unfolded. */
+function CardText({ text, resetKey, className, children }: {
+  text: string;
+  resetKey?: string;
+  className?: string;
+  children?: ReactNode;
+}) {
+  return (
+    <ClampedText
+      text={text}
+      resetKey={resetKey}
+      clampClass="line-clamp-3"
+      // About three lines of a board column, for when nothing can be measured.
+      likelyOverflows={text.split('\n').length > 3 || text.length > 135}
+      className={cn('whitespace-pre-wrap break-words', className)}
+      expandedClassName="max-h-48 overflow-y-auto"
+    >
+      {children}
+    </ClampedText>
+  );
+}
 
 /**
  * One task of the board, laid out on `BoardCard` like an idea of the TO DO
@@ -76,6 +104,28 @@ export function KanbanTaskCard({
   onDragEnd: () => void;
 }) {
   const labelOf = useAgentLabels();
+  const answerStep = useContext(AnswerStepContext);
+  // Stopped until a person answers: the board lists it apart, with its own tile.
+  if (waitsForPerson(t)) {
+    const person = t.awaiting_person ?? null;
+    const approval = t.awaiting_approval ?? null;
+    const canAnswer = approval ? approval.can_resolve : !!person?.can_answer;
+    return (
+      <NeedsYouCard
+        data-task-card={t.id}
+        data-awaiting-person={person?.id}
+        data-awaiting-approval={approval?.id}
+        title={(approval?.root_title ?? person?.root_title) || t.title}
+        step={approval?.step_id ?? person?.step_id ?? ''}
+        who={approval ? approvalPill(approval)
+          : i18n(person?.can_answer ? 'kanbanPipelines.boardCard.personYours' : 'kanbanPipelines.boardCard.personOther')}
+        deadlineAt={approval ? null : person?.deadline_at ?? null}
+        onOpen={onOpen}
+        // An approval is decided from the task's window, which opens on it.
+        onAnswer={!canAnswer ? null : !approval && person && answerStep ? () => answerStep(person.id) : onOpen}
+      />
+    );
+  }
   const running = t.status === 'IN_PROGRESS';
   const deps = parseDeps(t.deps);
   const waits = waitingOnCount(deps, byId);
@@ -136,9 +186,37 @@ export function KanbanTaskCard({
     </>
   );
 
+  const interrupted = t.interrupted_reason ? interruptionLabel(t.interrupted_reason) : null;
+  const blocked = t.blocked_reason ? daemonMessageText(t.blocked_reason_code, t.blocked_reason) : null;
   const validation = running && needsAction && !waiting;
-  const context = (waiting || held || validation || t.interrupted_reason || t.blocked_reason) ? (
+  // Only a step that is not queued is left here: a waiting one has its own tile.
+  const person = t.awaiting_person ?? null;
+  const context = (waiting || held || validation || person || t.interrupted_reason || t.blocked_reason) ? (
     <>
+      {person && (
+        // A person's step: no agent picks it up; its assignee answers its form
+        // from the task, which the card opens.
+        <button
+          type="button"
+          data-awaiting-person={person.id}
+          data-can-answer={person.can_answer ? 'true' : undefined}
+          onClick={(e) => { e.stopPropagation(); onOpen(); }}
+          className={cn(
+            'flex min-w-0 items-center gap-1 rounded-md px-1.5 py-0.5 text-left text-[11px] font-semibold',
+            person.can_answer ? 'bg-warning/10 text-warning hover:bg-warning/20' : 'bg-muted text-muted-foreground hover:bg-muted/80',
+          )}
+        >
+          <UserRound className="size-3.5 flex-none" aria-hidden />
+          <span className="min-w-0 truncate">
+            {person.can_answer ? i18n('kanbanPipelines.boardCard.personYours') : i18n('kanbanPipelines.boardCard.personOther')}
+            {person.deadline_at !== null && (
+              <span className="font-normal">
+                {' · '}{i18n('kanbanPipelines.boardCard.personDeadline', { date: formatDateTime(person.deadline_at, { dateStyle: 'short', timeStyle: 'short' }) })}
+              </span>
+            )}
+          </span>
+        </button>
+      )}
       {held && (
         <div
           data-dispatch-wait={t.dispatch_wait?.code}
@@ -146,10 +224,12 @@ export function KanbanTaskCard({
           className="flex min-w-0 items-start gap-1 rounded-md bg-muted px-1.5 py-0.5 text-[11px] text-muted-foreground"
         >
           <Hourglass className="mt-px size-3.5 flex-none" aria-hidden />
-          <span className="min-w-0 tabular-nums">
-            <span className="font-medium text-foreground">{held.label}</span>
-            <span className="whitespace-nowrap"> · {held.since}</span>
-          </span>
+          <div className="flex min-w-0 flex-1 flex-col gap-0.5 tabular-nums">
+            <CardText text={held.title} resetKey={t.dispatch_wait?.code}>
+              <span className="font-medium text-foreground">{held.label}</span>
+              <span className="whitespace-nowrap"> · {held.since}</span>
+            </CardText>
+          </div>
         </div>
       )}
       {waiting && (
@@ -160,10 +240,12 @@ export function KanbanTaskCard({
         >
           <ShieldAlert className="mt-px size-3.5 flex-none animate-pulse" aria-hidden />
           {/* Wraps rather than truncates: in a narrow column the tool name is the point. */}
-          <span className="min-w-0 tabular-nums">
-            <span className="font-semibold">{waiting.label}</span>
-            {waiting.deadline && <span className="whitespace-nowrap text-muted-foreground"> · {waiting.deadline}</span>}
-          </span>
+          <div className="flex min-w-0 flex-1 flex-col gap-0.5 tabular-nums">
+            <CardText text={waiting.title} resetKey={t.pending_permission?.tool_name}>
+              <span className="font-semibold">{waiting.label}</span>
+              {waiting.deadline && <span className="whitespace-nowrap text-muted-foreground"> · {waiting.deadline}</span>}
+            </CardText>
+          </div>
         </div>
       )}
       {validation && (
@@ -172,16 +254,20 @@ export function KanbanTaskCard({
           <span>{i18n('kanbanPage.validationRequired')}</span>
         </div>
       )}
-      {t.interrupted_reason && (
-        <div className="flex items-center gap-1.5 text-[11px] text-warning">
+      {interrupted && (
+        <div className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-[11px] text-warning">
           <span className="rounded bg-warning/15 px-1.5 py-0.5 text-[10px] uppercase tabular-nums">{t.interrupted_reason}</span>
-          <span className="text-muted-foreground">
-            {interruptionLabel(t.interrupted_reason)}
-          </span>
+          {/* Goes under a long code rather than be squeezed beside it, and folded for no reason. */}
+          <div className="flex min-w-0 flex-1 basis-40 flex-col gap-0.5">
+            <CardText text={interrupted} className="text-muted-foreground" />
+          </div>
         </div>
       )}
-      {t.blocked_reason && (
-        <div className="rounded bg-destructive/10 px-2 py-1 text-[11.5px] text-destructive">{daemonMessageText(t.blocked_reason_code, t.blocked_reason)}</div>
+      {blocked && (
+        <div data-blocked-reason="" className="flex flex-col gap-1 rounded bg-destructive/10 px-2 py-1 text-[11.5px] text-destructive">
+          {/* The padding stays on the wrapper: a clamped box paints its next line into its own. */}
+          <CardText text={blocked} />
+        </div>
       )}
     </>
   ) : null;

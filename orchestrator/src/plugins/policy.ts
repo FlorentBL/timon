@@ -543,7 +543,7 @@ function requestSpawnApproval(pluginId: string, via: string, unsigned: boolean, 
     `Plugin \`${pluginId}\` wants to spawn missions`,
     `It called \`${via}\`, which uses this machine's AI subscriptions. `
     + (unsigned ? 'The plugin is unsigned. ' : '')
-    + `A superadmin can review the request in Plugins, or add \`${pluginId}\` to \`pluginPolicy.spawn.approved\` in timon.config.json.`,
+    + `A superadmin can review the request in Marketplace, or add \`${pluginId}\` to \`pluginPolicy.spawn.approved\` in timon.config.json.`,
     daemonMessage('plugin_spawn_requested', { pluginId, via, unsigned: unsigned ? 'yes' : 'no' }),
   );
   return request;

@@ -232,7 +232,7 @@ function XlsxView({ book }: { book: XlsxPreview }) {
               onClick={() => setActive(i)}
               className={cn(
                 'shrink-0 rounded px-2.5 py-1 text-[12px] transition-colors',
-                i === active ? 'bg-background font-medium text-foreground shadow-sm' : 'text-muted-foreground hover:text-foreground',
+                i === active ? 'bg-field-page font-medium text-foreground shadow-sm' : 'text-muted-foreground hover:text-foreground',
               )}
             >
               {name}

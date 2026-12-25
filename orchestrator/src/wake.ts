@@ -74,9 +74,10 @@ import { CRASH_LOOP_HARD_CEILING, MAX_SYSTEM_REQUEUES, db, dbApi, type TaskRow, 
 import { diedOfSystemCause } from './crash-loop.js';
 import { isRequeueableInterruption, requeueBackoffMs, toInterruptionReason } from './interruption.js';
 import { presentInboxDigest, isUrgentReturn, returnPayloadOf, type ReturnPayload } from './wake-digest.js';
+import type { PipelineDefinition } from './pipeline-definition.js';
 import { planTodoClosure } from './todo-closure.js';
 import { originOfDigest, type UserEventOrigin } from './user-origin.js';
-import { completeRequestReplies, latestRequestMission, reconcileRequestReplies, requestDeliveryBatch } from './agent-request-replies.js';
+import { askedBy, completeRequestReplies, latestRequestMission, reconcileRequestReplies, requestDeliveryBatch } from './agent-request-replies.js';
 import { awaitChainBarriers } from './chain-barrier.js';
 import {
   canResumeForeignSession,
@@ -111,7 +112,10 @@ import { admitAgentMessage, clearAgentPairs, isHumanInput, resetAgentPairs } fro
 import { isMirrorTask } from './task-mirror.js';
 import { readStoredRemoteOrigin, type RemoteOrigin } from './remote-origin.js';
 import { integrationOfTask } from './chain-landing.js';
+import { approvalUnsettled, awaitsApproval } from './chain-approval.js';
 import { integrationTargetLabel, usesIntegrationBranch } from './git-integration.js';
+import { pluginActivity, type PluginActivity } from './plugins/plugin-activity.js';
+import { isPluginOwner, PLUGIN_OWNER_PREFIX } from './users/api-tokens.js';
 
 /** Aggregation window before a wake — absorbs bursts of task completions.
  *  Short (1 s) to keep the SLA "every inbox processed within a minute" while
@@ -440,6 +444,7 @@ function deliverablePending(agent: string): AgentMessageRow[] {
         m.from_agent !== HUMAN_ESCALATION_SENDER &&
         !m.id.startsWith('workflow-report:') &&
         callsForTurn(m) &&
+        !waitsForPlugin(m) &&
         (m.created_at >= cutoff || ownerMissionOf(m, agent) !== null),
     )
     .map((m) => {
@@ -448,6 +453,28 @@ function deliverablePending(agent: string): AgentMessageRow[] {
       const remote = dbApi.missionRemoteOrigin(m.from_mission);
       return remote ? { ...m, remote_origin: JSON.stringify(remote) } : m;
     });
+}
+
+function pluginStateOf(owner: string | null | undefined): PluginActivity | null {
+  return isPluginOwner(owner) ? pluginActivity(owner.slice(PLUGIN_OWNER_PREFIX.length)) : null;
+}
+
+/**
+ * Whether nothing can be done with a message yet, because of a plugin: the
+ * plugin it belongs to is switched off (a wake would start again the work its
+ * stop ended), or its mission is one of a plugin the daemon is still loading,
+ * which would read as gone. It stays pending: a later sweep finds it.
+ */
+function waitsForPlugin(msg: AgentMessageRow): boolean {
+  const own = pluginStateOf(msg.owner_user_id);
+  if (own === 'inactive' || own === 'loading') return true;
+  return Boolean(msg.to_mission) && pluginStateOf(dbApi.getMission(msg.to_mission!)?.owner_user_id) === 'loading';
+}
+
+/** A mission may take `msg` as a turn: it works for the message's account, and
+ *  is not one a switched-off plugin left. */
+function takesMessagesOf(mission: MissionRow, msg: AgentMessageRow): boolean {
+  return pluginStateOf(mission.owner_user_id) !== 'inactive' && dbApi.missionWorksFor(mission, msg.owner_user_id);
 }
 
 /** Destination mission of a message, if it is routable: `to_mission` is set,
@@ -466,7 +493,7 @@ function ownerMissionOf(msg: AgentMessageRow, agent: string): string | null {
   }
   if (isPinnedExchange(msg)) {
     const target = dbApi.getMission(msg.to_mission!);
-    return target && sameAgent(target.agent_name, agent) && target.owner_user_id === msg.owner_user_id
+    return target && sameAgent(target.agent_name, agent) && takesMessagesOf(target, msg)
       ? target.id : null;
   }
   // The SERIES PILOT takes precedence over `to_mission`. `to_mission` is frozen at
@@ -480,7 +507,7 @@ function ownerMissionOf(msg: AgentMessageRow, agent: string): string | null {
   if (pilot) return pilot;
   if (msg.to_mission) {
     const m = dbApi.getMission(msg.to_mission);
-    if (m && sameAgent(m.agent_name, agent) && m.owner_user_id === msg.owner_user_id) return m.id;
+    if (m && sameAgent(m.agent_name, agent) && takesMessagesOf(m, msg)) return m.id;
   }
   return null;
 }
@@ -562,11 +589,13 @@ function workSeriesOf(
  * from a task mission is meant for THAT agent, not for whoever pilots the
  * series — it is never redirected. Two orchestrators running side by side are
  * unaffected: each series names its own pilot. And the owner must match, as on
- * the `to_mission` path, so a return never crosses users.
+ * the `to_mission` path, so a return never crosses users. A pilot left by a
+ * switched-off plugin serves nobody.
  */
 function pilotServes(msg: AgentMessageRow, agent: string, pilot: MissionRow): boolean {
+  if (pluginStateOf(pilot.owner_user_id) === 'inactive') return false;
   if (sameAgent(pilot.agent_name, agent)) return true;
-  return isWorkReturn(msg) && pilot.owner_user_id === msg.owner_user_id;
+  return isWorkReturn(msg) && dbApi.missionWorksFor(pilot, msg.owner_user_id);
 }
 
 /** A task or mission return (`task_closed`, `mission_complete`), or a recap
@@ -934,6 +963,32 @@ async function deliverViaFallbackIfExhausted(
 }
 
 /**
+ * The definition a returned review's code chain follows, so the urgency of a
+ * passing review agrees with the verification loop (which reads the chain
+ * root's frozen copy, not the review's own `pipeline`). Only a review the
+ * daemon created for a chain (`verification_root_id`): any other return keeps
+ * its payload's `pipeline`, as before, and so does a chain with no frozen copy
+ * (started before copies existed), so a historical chain classifies as it did.
+ */
+export function reviewChainDefinition(ret: ReturnPayload): PipelineDefinition | undefined {
+  if (ret.task_type !== 'review' || !ret.task_id) return undefined;
+  const task = dbApi.getTask(ret.task_id);
+  if (!task?.verification_root_id) return undefined;
+  const chain = dbApi.chainDefinitionOf(task);
+  return chain.source === 'frozen' ? chain.definition : undefined;
+}
+
+/** The step the returned review stands for in its chain (`chainStepOf`), so
+ *  a pipeline with two reviews reads what follows the right one. */
+function reviewChainStepId(ret: ReturnPayload): string | null {
+  if (ret.task_type !== 'review' || !ret.task_id) return null;
+  const task = dbApi.getTask(ret.task_id);
+  if (!task?.verification_root_id) return null;
+  const chain = dbApi.chainDefinitionOf(task);
+  return dbApi.chainStepOf(task, chain.definition, chain.rootId)?.id ?? null;
+}
+
+/**
  * A wake = one orchestrator turn. Split pending messages into those that
  * justify a turn RIGHT NOW and those that can ride along with the next one.
  *
@@ -958,7 +1013,7 @@ function splitByUrgency(messages: AgentMessageRow[]): {
     const ret = returnPayloadOf(m);
     if (!ret) { urgent.push(m); continue; }
     const followUp = ret.task_id ? dbApi.hasFollowUpTask(ret.task_id) : false;
-    if (!isUrgentReturn(ret, followUp)) { held.push(m); continue; }
+    if (!isUrgentReturn(ret, followUp, reviewChainDefinition(ret), reviewChainStepId(ret))) { held.push(m); continue; }
     // Task of a BATCH still in progress: the wake-loop will send a
     // consolidated recap anyway when the whole group is finished (evaluateGroupComplete).
     // Waking on top of that for every slice is N turns for a batch of N — the
@@ -1142,8 +1197,10 @@ async function flushWakeInner(agent: string, st: WakeState): Promise<void> {
     // nothing and the turn is lost (codex crashes in ~200 ms "no rollout
     // found" — that is what prevented ANY wake of TIMON.main). With the content
     // injected into the prompt, a fresh session loses nothing essential.
+    // Never for a plugin (c): its missions all share one owner, and the latest
+    // session may belong to an unrelated one it asked to keep apart (`newConversation`).
     const session =
-      !remoteOrigin && !deliverable.some((m) => m.kind === 'request') && !isAgentLive(agent) && canResumeForeignSession(agent)
+      !remoteOrigin && !isPluginOwner(ownerUserId) && !deliverable.some((m) => m.kind === 'request') && !isAgentLive(agent) && canResumeForeignSession(agent)
         ? dbApi.getLatestSessionForAgent(agent, ownerUserId)
         : null;
     // Agent backend exhausted: the wake would be born dead. Spawn it on the
@@ -1223,7 +1280,7 @@ function requestSenderMission(batch: AgentMessageRow[]): string | null {
   const [request] = batch;
   if (batch.length !== 1 || !request || request.kind !== 'request' || request.from_agent === WAKE_SENDER) return null;
   const sender = dbApi.getMission(request.from_mission);
-  return sender && sender.source_channel !== 'system' && sender.owner_user_id === request.owner_user_id ? sender.id : null;
+  return sender && sender.source_channel !== 'system' && askedBy(request, sender) ? sender.id : null;
 }
 
 function agentExists(agent: string): boolean {
@@ -1525,9 +1582,9 @@ function todoReturnFields(task: TaskRow): Pick<ReturnPayload, 'todo_closed' | 't
 }
 
 /** The review cap this closure stops the chain on, for the pilot. */
-function capReturnField(task: TaskRow): Pick<ReturnPayload, 'review_cap_reached'> {
+function capReturnField(task: TaskRow): Pick<ReturnPayload, 'review_cap_reached' | 'review_cap_why'> {
   const cap = reviewReachesCap(task);
-  return cap === null ? {} : { review_cap_reached: cap };
+  return cap === null ? {} : { review_cap_reached: cap.max, ...(cap.why ? { review_cap_why: cap.why } : {}) };
 }
 
 /**
@@ -1601,6 +1658,9 @@ function queueTaskReturn(taskId: string): void {
       // Its code, for the screen to read the reason in the reader's language.
       blocked_reason_code: decodeDaemonMessage(task.blocked_reason_code),
       group_id: task.group_id,
+      // Its chain waits for a person: the pilot reads it, and must not try
+      // to approve (an agent never can).
+      ...(awaitsApproval(task) ? { awaiting_approval: true } : {}),
       ...capReturnField(task),
       ...todoReturnFields(task),
     }),
@@ -1738,8 +1798,11 @@ function handleGroupMaybeComplete(missionId: string): void {
  * mission's `mission_complete`: up to 10 min after the batch's real end
  * (`TIMON_REAP_IDLE_MS`). The `mission_complete` path remains as a safety net;
  * `isGroupNotified` makes it harmless (no-op once the recap has gone out).
+ *
+ * `opts.chainRan`: the caller is the chain run of `taskId`, which has just
+ * carried out whatever a person decided on it.
  */
-export function evaluateGroupCompleteForTask(taskId: string): void {
+export function evaluateGroupCompleteForTask(taskId: string, opts: { chainRan?: boolean } = {}): void {
   const task = dbApi.getTask(taskId);
   if (!task?.group_id) return;
   const gid = task.group_id;
@@ -1749,9 +1812,14 @@ export function evaluateGroupCompleteForTask(taskId: string): void {
   // and the synchronous check below + markGroupNotified avoids a double-notify
   // on near-simultaneous completions in the same tick).
   if (dbApi.isGroupNotified(gid)) return;
+  const tasks = dbApi.listTasksByGroup(gid);
+  // A step waiting for a person, or whose decision has not been carried out
+  // yet, still has work ahead of it: whichever path got here (this chain, a
+  // sibling's, the reap of a mission), the recap waits for that chain, which
+  // evaluates the group again once it has run.
+  if (tasks.some((t) => approvalUnsettled(t, opts.chainRan === true && t.id === taskId))) return;
   dbApi.markGroupNotified(gid);
 
-  const tasks = dbApi.listTasksByGroup(gid);
   const done = tasks.filter((t) => t.status === 'DONE');
   const blocked = tasks.filter((t) => t.status === 'BLOCKED');
   const { agent, toMission, standIn } = recipientForTask(task);
@@ -1920,6 +1988,46 @@ export function notifyIntegrationOutcome(
     console.error(`[wake] ${outcome} card of ${row.branch} not created: ${(err as Error).message}`);
   }
   return true;
+}
+
+/**
+ * Tells the pilot and the owner of a job that its pull request is theirs to
+ * take over (`job-github-steps.ts`: its pipeline used every automatic repair).
+ * The same two channels as `notifyIntegrationOutcome`, without its claim: the
+ * caller claims the notice itself, once per job. `lines` says why.
+ */
+export function notifyJobTakeover(
+  row: IntegrationRow, lines: readonly string[], wake: (agent: string) => void = scheduleWake,
+): void {
+  const pr = row.pr_url ?? (row.pr_number ? `#${row.pr_number}` : row.branch);
+  const title = `Pull request to take over: ${row.branch}`;
+  const tasks = tasksOfIntegration(row);
+  const anchor = tasks.find((t) => t.mission_id && t.series_id) ?? tasks.find((t) => t.mission_id) ?? tasks[0];
+  const owner = tasks.find((t) => t.owner_user_id)?.owner_user_id ?? null;
+  try {
+    const agent = integrationPilot(tasks, anchor, row.series_id);
+    if (agent) {
+      enqueueRecap(agent, anchor?.mission_id ?? null, title, [`Pull request to take over: ${pr}`, ...lines].join('\n'), anchor?.id ?? null, owner);
+      wake(agent);
+    }
+  } catch (err) {
+    console.error(`[wake] takeover recap of ${row.branch} not sent: ${(err as Error).message}`);
+  }
+  try {
+    createNotification({
+      type: 'alert',
+      urgent: false,
+      title,
+      body: `The pipeline of ${row.branch} used every automatic repair of its pull request ${pr}: take the job over by hand.`,
+      message: daemonMessage('integration_takeover', { branch: row.branch, pr }),
+      taskId: anchor?.id ?? null,
+      missionId: anchor?.mission_id ?? null,
+      anchor: `integration:${row.id}:takeover`,
+      ownerUserId: owner,
+    });
+  } catch (err) {
+    console.error(`[wake] takeover card of ${row.branch} not created: ${(err as Error).message}`);
+  }
 }
 
 function handleMissionComplete(missionId: string, status: 'completed' | 'failed' | 'terminated'): void {

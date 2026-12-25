@@ -1,0 +1,30 @@
+
+
+---
+PIPELINE: `code-self`. Create NO `review` or `merge` task — the user chose the fast mode. When your code is ready and committed, integrate your branch into its base YOURSELF, from YOUR worktree only:
+
+```bash
+git checkout --detach main
+git merge --no-ff -m "merge: integrate the task branch into main" timon/task/self
+```
+
+The message is explicit and carries no task id: git's default names the task id, which a public repository's hook refuses. After resolving a conflict, conclude with `git commit --no-edit`. Then move the base:
+
+The main repo is checked out ON `main`: the fast-forward goes through the user's checkout, which follows its branch. ONE command, and only one:
+
+```bash
+git -C <repo> merge --ff-only $(git rev-parse HEAD)
+```
+
+If it refuses (`main` moved while you were working), bring it into YOUR worktree (`git merge --no-edit -m "merge: bring main into the task branch" main`), resolve, then retry. Never force.
+
+Check the move before reporting anything — both shas must be equal:
+
+```bash
+git -C <repo> rev-parse main
+git rev-parse HEAD
+```
+
+If they differ, the base did not move: do not close as merged.
+
+Finally `git checkout timon/task/self` to leave your worktree on its branch, and close with `timon task done <TASK_ID> --comment "..." --merged-sha <the base's FULL sha>`. The sha is REQUIRED: without it the task goes back to BLOCKED (guard against never-merged branches). On a conflict you cannot resolve cleanly, do not force: `timon task block` with the reason.

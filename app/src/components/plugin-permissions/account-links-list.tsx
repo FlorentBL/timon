@@ -302,7 +302,7 @@ function PluginAccountLinksDialog({
           <DialogDescription>{t('accountLinks.rights.dialogDescription')}</DialogDescription>
         </DialogHeader>
         {/* min-w-0: a grid child, else the truncated lines widen the dialog past its edge. */}
-        <div className="min-w-0 rounded-xl bg-muted p-1">
+        <div className="min-w-0 rounded-xl bg-panel p-1">
           <LinkRows
             links={links}
             titleOf={nameOf}

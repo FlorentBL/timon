@@ -243,7 +243,7 @@ test('upload: a signed archive is previewed, then installed only on confirmation
   assert.equal(preview.json.label, `Demo ${serial}`);
   assert.equal(preview.json.author, 'Acme');
   assert.deepEqual(preview.json.permissions, ['usage:read']);
-  assert.deepEqual(preview.json.signature, { state: 'signed', keyId: 'test-install' });
+  assert.deepEqual(preview.json.signature, { state: 'signed', keyId: 'test-install', signer: 'timon' });
   assert.equal(preview.json.installable, true);
   assert.match(String(preview.json.icon), /^data:image\/svg\+xml,/);
   assert.equal(npmCalls.length, before, 'nothing is installed by a preview');
@@ -690,7 +690,7 @@ test('zip: a signed plugin zipped by the Finder is previewed, then installed as 
   assert.equal(preview.status, 201, preview.text);
   assert.equal(preview.json.format, 'archive');
   assert.equal(preview.json.label, `Demo ${serial}`);
-  assert.deepEqual(preview.json.signature, { state: 'signed', keyId: 'test-install' }, 'Finder metadata is not part of the package');
+  assert.deepEqual(preview.json.signature, { state: 'signed', keyId: 'test-install', signer: 'timon' }, 'Finder metadata is not part of the package');
   assert.equal(npmCalls.length, before, 'nothing is installed by a preview');
   for (const secret of [PC, PLUGINS, STAGING, TIMON_HOME]) {
     assert.ok(!preview.text.includes(secret), `the preview leaks ${secret}`);
@@ -1005,6 +1005,8 @@ test('vault: the same release uploaded again is refused as already installed, be
 
   const preview = await call('POST', '/upload', archive);
   assert.equal(preview.status, 201, preview.text);
+  assert.equal(preview.json.blocked, 'already-installed', 'said before the click');
+  assert.equal(preview.json.installable, false);
   const res = await call('POST', '/confirm', {
     token: preview.json.token, confirm: true, vault: consentOf(preview.json.vault as VaultPreview, [`api.acme-${n}.test`]),
   });
@@ -1809,6 +1811,17 @@ test('spawn: the ticked box allows it in the same gesture; an unticked one write
   assert.equal(res.json.spawnApproved, false);
   assert.ok(!spawnSection().approved?.includes(left.id));
   assert.equal(recordedApprover(left.id), null);
+});
+
+test('spawn: the daemon token may confirm a catalog preview, never tick the box (403), nothing installed', async () => {
+  const { dir, id } = spawner(true);
+  const preview = sources.stageCatalog(tgzOf(dir));
+  const calls = npmCalls.length;
+  const res = await call('POST', '/confirm', { token: preview.token, confirm: true, approveSpawn: true }, 'daemon');
+  assert.equal(res.status, 403, res.text);
+  assert.equal(npmCalls.length, calls);
+  assert.ok(!spawnSection().approved?.includes(id));
+  await call('DELETE', `/staged/${preview.token}`, undefined, 'daemon');
 });
 
 test('spawn: a box the manifest gives no ground for is a 400, nothing installed', async () => {

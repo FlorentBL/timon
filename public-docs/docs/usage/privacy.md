@@ -58,6 +58,7 @@ The events themselves, each with exactly what it adds:
 | Request answered | an agent's question, plan or permission request answered or expired | the kind of request, whether it was allowed, refused or expired, who resolved it (you or Timon), and how long it waited, in ranges; for a permission, the built-in tool concerned. Never what it asked |
 | Task created, changed, completed | each Kanban task created, changing status, deleted or done | its kind (code, review, merge…), its pipeline and status; when done, how long it took in ranges, a review's verdict and whether the work was merged. Never its title |
 | Plugin | a plugin installed, removed, turned on or off | which plugin if it ships with Timon, otherwise only *third party* |
+| Catalog plugin installed, uninstalled | a plugin from the [plugin catalog](find-and-install-plugins.md#discover-plugins) installed or removed | its catalog name and version, and the few facts every event carries; sent **without** the random identifier of your installation, so the catalog can count installs without knowing who runs what |
 | Licence | a licence activated, renewed or lost | what happened, and why from a fixed list (expired, revoked…) |
 | Built-in browser | a recording or an annotation action | the kind and the action (for example *start* or *stop*) |
 | Feature used | each use of a listed feature: creating or deleting an agent, a project, a routine, a workflow, a trigger, a pipeline, a skill, an MCP server, a secret, a memory rule or a team; activating a licence; turning on backups; running a workflow or a pipeline; forking or interrupting a mission; dictating… | the feature, who used it (a person, an agent or the command line), whether it worked, and when it did not a short fixed code (for example *not found*, *account limit reached*) — never the error message |
@@ -67,7 +68,7 @@ The events themselves, each with exactly what it adds:
 | Licence page | the plans shown, the purchase link opened, an account refused because of the licence | what happened, and from where (for example the licence page or a banner) |
 | Statistics turned off or on | when you change the setting | on or off, and whether the app or the configuration file changed it |
 
-The AI model is sent only when it is one of the models Timon lists for that provider; any other is *other*, as is a provider you added yourself. A plugin you installed yourself is only ever counted as *third party*, never by name. Each event is checked against this list before it leaves: an event with anything else in it is dropped, never sent.
+The AI model is sent only when it is one of the models Timon lists for that provider; any other is *other*, as is a provider you added yourself. A plugin you installed yourself from a file or a folder is only ever counted as *third party*, never by name; only a plugin the catalog published, whose name the catalog already shows to everyone, is counted by name. Each event is checked against this list before it leaves: an event with anything else in it is dropped, never sent.
 
 ### What statistics never contain
 

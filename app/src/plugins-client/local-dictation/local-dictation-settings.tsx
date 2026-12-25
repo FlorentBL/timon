@@ -45,7 +45,7 @@ function SingleModelPane({ state }: { state: SpeechState | null }): ReactElement
   const [deleting, setDeleting] = useState(false);
   const engine = localEngine();
   return (
-    <div className="space-y-3 rounded-lg bg-muted/40 p-4">
+    <div className="space-y-3 rounded-lg bg-panel/40 p-4">
       <p className="max-w-[65ch] text-[12px] leading-snug text-muted-foreground">
         {view.totalBytes > 0 ? t('dictation.settings.description', { size: modelSize(view) }) : t('dictation.settings.descriptionNoSize')}
       </p>
@@ -111,7 +111,7 @@ function VoicePane({ state, models }: { state: SpeechState | null; models: reado
 
   return (
     <>
-      <div className="space-y-4 rounded-lg bg-muted/40 p-4">
+      <div className="space-y-4 rounded-lg bg-panel/40 p-4">
         <div className="space-y-1.5">
           <p id="dictation-language-label" className="text-[13px] font-medium">{t('dictation.voice.language')}</p>
           <Select value={lang} onValueChange={(value) => { updateVoiceSettings((current) => ({ ...current, language: value })); }}>
@@ -198,7 +198,7 @@ function PreciseModelCard({ entry, lang, engine }: { entry: ModelListing; lang: 
 function PerLanguageModels({ lang, settings, models }: { lang: string; settings: VoiceSettings; models: readonly ModelListing[] }): ReactElement {
   const locale = getLocale();
   return (
-    <details className="group rounded-lg bg-muted/40 p-4">
+    <details className="group rounded-lg bg-panel/40 p-4">
       <summary className="cursor-pointer text-[13px] font-medium">{t('dictation.voice.perLanguage')}</summary>
       <p className="mt-2 max-w-[65ch] text-[12px] leading-snug text-muted-foreground">{t('dictation.voice.perLanguageHint')}</p>
       <ul className="mt-3 space-y-2">

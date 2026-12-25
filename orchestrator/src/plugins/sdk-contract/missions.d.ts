@@ -182,6 +182,17 @@ export type PluginMissionSpawnOverrides = {
      * (`invalid`).
      */
     readOnly?: boolean | PluginReadOnlyMissionOptions;
+    /**
+     * API 36 — `true` starts the mission in a conversation of its own. By
+     * default a mission resumes the latest conversation its agent had for the
+     * same owner, and every job of a plugin shares one owner: two unrelated
+     * requests handled by the same agent would then read each other. Set it
+     * whenever a mission answers someone who must not see what came before. A
+     * later `ctx.missions.send` still continues this conversation, and a
+     * `readOnly` mission always starts a new one. Anything but a boolean is
+     * refused (`invalid`).
+     */
+    newConversation?: boolean;
 };
 export type PluginMissionEventKind = 'mission_started' | 'turn_complete' | 'mission_title_changed' | 'event' | 'event_delta';
 /** Who caused the mission: `user` (account id), `plugin` (plugin id), or the spawn channel (`agent`, `fork`, `routine`…). */

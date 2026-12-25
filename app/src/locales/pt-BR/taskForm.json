@@ -96,7 +96,7 @@
     },
     "permission": "Permissão",
     "permissionModes": {
-      "default": "Herdada do agente",
+      "default": "Função do projeto ou agente",
       "acceptEdits": "acceptEdits",
       "plan": "plan",
       "bypassPermissions": "bypassPermissions"

@@ -42,6 +42,11 @@ export type Brand = {
   manifestKey: string;
   /** Mascot — used for visuals and documentation. */
   mascot: string;
+  /**
+   * Origin of the official plugin catalog (`/api/v1/catalog/…`). The default
+   * of `TIMON_MARKETPLACE_URL`, which an enterprise catalog replaces.
+   */
+  catalogUrl: string;
 };
 
 export const BRAND: Readonly<Brand> = Object.freeze({
@@ -53,4 +58,5 @@ export const BRAND: Readonly<Brand> = Object.freeze({
   sdkPackage: '@timon-ai/sdk',
   manifestKey: 'timon',
   mascot: 'suricate',
+  catalogUrl: 'https://timon-ai.com',
 });

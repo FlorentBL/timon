@@ -38,7 +38,7 @@ const TONE: Record<IsolationTone, string> = {
   refusing: 'bg-destructive/15 text-destructive',
 };
 
-const field = 'w-full rounded-md border border-border bg-background px-2 text-[12px] [@media_(pointer:coarse)]:text-[16px]';
+const field = 'w-full rounded-md border border-border bg-field-page px-2 text-[12px] [@media_(pointer:coarse)]:text-[16px]';
 
 export function MissionIsolationSettings(): ReactElement {
   const [state, setState] = useState<IsolationSettingsState | null>(null);
@@ -107,7 +107,7 @@ export function MissionIsolationSettings(): ReactElement {
   return (
     <section className="max-w-3xl space-y-2" data-testid="mission-isolation-settings">
       <h3 className="px-1 text-[12px] font-medium text-muted-foreground">{t('missionIsolation.section')}</h3>
-      <div className="rounded-xl bg-muted/40 px-4 py-1">
+      <div className="rounded-xl bg-panel/40 px-4 py-1">
         <Row
           title={<>
             <span>{t('missionIsolation.status.title')}</span>
@@ -280,7 +280,7 @@ function ExceptionsDialog({ exceptions, onCancel, onSave }: {
         <div className="space-y-3">
           {drafts.length === 0 && <p className="m-0 text-[12px] text-muted-foreground">{t('missionIsolation.dialog.empty')}</p>}
           {drafts.map((draft, index) => (
-            <div key={index} className="space-y-2 rounded-lg bg-muted/50 p-3" data-exception-row={index}>
+            <div key={index} className="space-y-2 rounded-lg bg-panel/50 p-3" data-exception-row={index}>
               <div className="flex items-center gap-2">
                 <span className="shrink-0 rounded-full bg-background px-2 py-0.5 text-[11px] text-muted-foreground">
                   {t(`missionIsolation.dialog.kind.${draft.kind}`)}

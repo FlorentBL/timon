@@ -51,7 +51,7 @@ export function SkillsCard({
       <div className="flex h-9 items-center justify-end">
         <Link
           prefetch={false}
-          href="/skills"
+          href="/plugins/skills"
           title={i18n('widgets.manage')}
           aria-label={i18n('widgets.manage')}
           className={widgetButtonClass({ iconOnly: true })}
@@ -64,9 +64,9 @@ export function SkillsCard({
       ) : allSkills.length === 0 ? (
         <p className="text-[11.5px] text-muted-foreground/70">
           {i18n('chatCards.skillsEmpty')}{' '}
-          <Link prefetch={false} href="/skills" className="text-primary">
+          <Link prefetch={false} href="/plugins/skills" className="text-primary">
             {/* i18n-exempt: route path */}
-            /skills
+            /plugins/skills
           </Link>
           .
         </p>

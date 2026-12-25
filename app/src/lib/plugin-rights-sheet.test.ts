@@ -17,7 +17,7 @@ const host = { kind: 'http:outbound', host: 'status.example.com' } as const;
 const wildcard = { kind: 'http:outbound', host: '*.reports.example.com' } as const;
 const reviewId = '39a3c2a8-a550-43cb-bede-3de654aeaaf7';
 
-test('the installed plugin sheet keeps decided rights visible and supports withdrawal and fresh approval', async (context) => {
+test('the installed plugin page keeps decided rights visible and supports withdrawal and fresh approval', async (context) => {
   const { JSDOM } = await import('jsdom');
   const dom = new JSDOM('<div id="root"></div>', { url: 'http://localhost/', pretendToBeVisual: true });
   const React = await import('react');
@@ -62,12 +62,10 @@ test('the installed plugin sheet keeps decided rights visible and supports withd
     throw new Error(`Unexpected request: ${url}`);
   });
   const { createRoot } = await import('react-dom/client');
-  const { PluginDetailDialog } = await import('@/components/plugin-detail-dialog');
+  const { PluginRightsSection } = await import('@/components/plugin-permissions/rights-section');
   const root = createRoot(document.getElementById('root')!);
   try {
-    await React.act(async () => root.render(React.createElement(PluginDetailDialog, {
-      plugin, open: true, onOpenChange() {}, onToggle() {},
-    })));
+    await React.act(async () => root.render(React.createElement(PluginRightsSection, { plugin })));
     const section = document.querySelector<HTMLElement>('section[aria-label="Rights"]')!;
     assert.ok(section);
     const buttons = () => Array.from(section.querySelectorAll('button'));
@@ -95,7 +93,7 @@ test('the installed plugin sheet keeps decided rights visible and supports withd
   }
 });
 
-test('the plugin sheet grants the board of a chosen project and withdraws it again', async (context) => {
+test('the plugin page grants the board of a chosen project and withdraws it again', async (context) => {
   const { JSDOM } = await import('jsdom');
   const dom = new JSDOM('<div id="root"></div>', { url: 'http://localhost/', pretendToBeVisual: true });
   const React = await import('react');
@@ -137,12 +135,10 @@ test('the plugin sheet grants the board of a chosen project and withdraws it aga
     throw new Error(`Unexpected request: ${url}`);
   });
   const { createRoot } = await import('react-dom/client');
-  const { PluginDetailDialog } = await import('@/components/plugin-detail-dialog');
+  const { PluginRightsSection } = await import('@/components/plugin-permissions/rights-section');
   const root = createRoot(document.getElementById('root')!);
   try {
-    await React.act(async () => root.render(React.createElement(PluginDetailDialog, {
-      plugin, open: true, onOpenChange() {}, onToggle() {},
-    })));
+    await React.act(async () => root.render(React.createElement(PluginRightsSection, { plugin })));
     const section = document.querySelector<HTMLElement>('section[aria-label="Rights"]')!;
     assert.ok(section);
     const buttons = () => Array.from(section.querySelectorAll('button'));

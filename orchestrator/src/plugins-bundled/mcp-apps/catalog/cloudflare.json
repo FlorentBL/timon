@@ -53,6 +53,7 @@
       "source": "https://simpleicons.org/?q=cloudflare"
     }
   },
+  "palette": ["#5B2A9D", "#F38020", "#8B46D6"],
   "reviewed": {
     "on": "2026-11-04",
     "probe": "oauth: 401 then metadata and dynamic client registration accepted"

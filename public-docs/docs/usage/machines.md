@@ -9,7 +9,7 @@ Typical use: a server works around the clock on long missions, and you follow it
 
 ## Turn it on
 
-Machines ships with Timon and is **off by default**. Turn it on from its card in **Plugins**, on the computer whose interface you use. The machines you drive do not need it: they only need to authorize your computer as a [connected device](connected-devices.md).
+Machines ships with Timon and is **off by default**. Turn it on from its card in **Marketplace**, on the computer whose interface you use. The machines you drive do not need it: they only need to authorize your computer as a [connected device](connected-devices.md).
 
 Once on, it adds **Settings → Plugins → Machines** and a machine selector at the foot of the navigation menu.
 
@@ -87,7 +87,7 @@ A notification raised on a machine of your list reaches you through this compute
 
 ## Third-party plugins
 
-On another machine, a third-party plugin's interface loads only if **the same signed version** of that plugin is installed and enabled on this computer. Otherwise the plugin's card in **Plugins** is marked **To approve on this computer**: install and enable that version here, then reload. This keeps a machine of your list from running code in this interface that you never approved here. A plugin built into Timon, such as the quota monitor, needs no approval: it loads from this computer's own copy when that copy has the same version and the same interface code as the other machine's, and is enabled here too. Two Timon releases can ship different code under one plugin version: if the card still says **To approve on this computer**, update the older of the two machines.
+On another machine, a third-party plugin's interface loads only if **the same signed version** of that plugin is installed and enabled on this computer. Otherwise the plugin's card in **Marketplace** is marked **To approve on this computer**: install and enable that version here, then reload. This keeps a machine of your list from running code in this interface that you never approved here. A plugin built into Timon, such as the quota monitor, needs no approval: it loads from this computer's own copy when that copy has the same version and the same interface code as the other machine's, and is enabled here too. Two Timon releases can ship different code under one plugin version: if the card still says **To approve on this computer**, update the older of the two machines.
 
 ## Rename or remove a machine
 

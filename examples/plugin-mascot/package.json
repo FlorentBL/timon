@@ -9,6 +9,7 @@
   "timon": {
     "id": "example-mascot",
     "apiVersion": 15,
+    "categories": ["appearance"],
     "kind": "behavior",
     "label": "Pixel mascot",
     "description": "Replaces every agent's mascot with a flat pixel face in the agent's colour, whose eyes follow its state.",

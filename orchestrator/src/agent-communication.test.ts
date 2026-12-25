@@ -246,7 +246,7 @@ test("adding a tool or a stdio MCP server needs a person: a superadmin's mission
     assert.match((await widened.json()).reason, /allowed_tools adds Bash.*Agents page/);
     const stdio = await post('/api/mcp', { id: 'dev-shell', transport: { type: 'stdio', command: 'sh' } });
     assert.equal(stdio.status, 403);
-    assert.match((await stdio.json()).reason, /command on the host.*MCP servers page/);
+    assert.match((await stdio.json()).reason, /command on the host.*Marketplace → MCP connectors/);
   } finally { setLicenseState(original); }
   assert.equal(launches, count);
   assert.equal(JSON.parse(readFileSync(join(agentDir('independent'), 'config.json'), 'utf8')).allowed_tools, undefined);

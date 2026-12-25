@@ -12,6 +12,10 @@ four (`ctx.events.on`, with `events:subscribe` + a read permission), each with
 its `origin`. What a plugin creates is owned by `plugin:<id>`. Errors carry a
 `PluginAutomationErrorCode`.
 
+The pipelines part (`ctx.pipelines`, the `pipelines:*` permissions and the
+`pipeline_*` events) is deprecated: it keeps working, and Kanban pipelines
+(`ctx.kanban.pipelines`) replace it.
+
 ## Type Declaration
 
 ### entryNodes

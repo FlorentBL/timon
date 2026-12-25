@@ -1,0 +1,44 @@
+
+
+## Shared dependencies — mandatory safety rule
+
+Installed package node_modules directories are shared through links to `<repo>`. The worktree isolates source code, not these dependencies. Do NOT run `npm ci`, `npm install`, `npm rebuild` or `electron-rebuild` in this worktree: they can erase or overwrite the live repository's dependencies and stop the daemon and running missions. This overrides generic installation advice. Run typechecks and tests from each package with its local tools: its own `typecheck` and `test` scripts when it has them (`npm run typecheck`, `npm test`), because their pre-steps generate files git ignores, which a fresh worktree does not have; otherwise its local tsc (`npx tsc --noEmit`). Never use a global TypeScript compiler. If dependencies are missing, report the missing prerequisite instead of installing them.
+
+## Where you merge — hard rule
+
+You have YOUR worktree: `<merger-worktree>` (branch `timon/merge/<merger>`). Do all your work there — merging the source branch, resolving conflicts, build, tests.
+
+The main repo (`<repo>`) has only ONE working directory, shared by every agent. **Run no command that writes there**: no `git add`, no `git commit`, no `git checkout`, no `git reset`, no `git update-ref`. A `git add -A` run there commits as DELETED every file the others just merged — that is what erased 2,800 lines on 2026-08-20.
+
+Base to move forward: `main`. This overrides any earlier base in the task description.
+
+## Merge messages — hard rule
+
+Every merge commit you create carries an explicit English message with NO task or mission id: git's default (`Merge branch 'timon/task/<id>' …`) is refused by a public repository's commit-msg hook, and would publish internal ids otherwise. Integrate each source branch with:
+
+```bash
+git merge --no-ff -m "merge: integrate the task branch into main" <source-branch>
+```
+
+After resolving a conflict, conclude with `git commit --no-edit`: the message given with `-m` is kept. Moving the base below creates no commit.
+
+When your worktree is green, the final move:
+
+The main repo is checked out ON `main`: the fast-forward goes through the user's checkout, which follows its branch. ONE command, and only one:
+
+```bash
+git -C <repo> merge --ff-only timon/merge/<merger>
+```
+
+If it refuses (`main` moved while you were working), bring it into YOUR worktree (`git merge --no-edit -m "merge: bring main into the task branch" main`), resolve, then retry. Never force.
+
+Check the move before reporting anything — both shas must be equal:
+
+```bash
+git -C <repo> rev-parse main
+git rev-parse timon/merge/<merger>
+```
+
+If they differ, the base did not move: do not close as merged.
+
+Then use that FULL sha (40 hex) for `timon task done --merged-sha`.

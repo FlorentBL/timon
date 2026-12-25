@@ -173,7 +173,7 @@ test('a plugin page is listed only to an owner whose grants open the plugin', as
 test('a page of the product is listed only to an owner whose grants open it', async () => {
   const core = async (who: Fake) => (await listed(who)).filter((r) => r.origin === 'core').map((r) => r.path);
   // The superadmin owner: every page of the product.
-  assert.ok((await core(asAgent)).includes('/mcp'));
+  assert.ok((await core(asAgent)).includes('/plugins/connectors'));
   // Grants of two pages: those two, and the account's own profile no grant takes away.
   assert.deepEqual((await core(asKanbanAgent)).sort(), ['/kanban', '/profile', '/settings']);
   // Grants of a plugin only: no page of the product but the profile.
@@ -181,7 +181,8 @@ test('a page of the product is listed only to an owner whose grants open it', as
 });
 
 test('a page of the product the owner cannot open is refused; one they can open goes through', async () => {
-  for (const path of ['/mcp', '/agents', '/']) {
+  // The two spaces of Plugins answer to the grants of the pages they replaced.
+  for (const path of ['/plugins/connectors', '/plugins/skills', '/agents', '/']) {
     const r = await call('POST', '/api/navigate/proposals', asKanbanAgent, { path });
     assert.equal(r.status, 400, path);
     assert.equal(r.json.error, 'invalid_proposal');
@@ -193,7 +194,24 @@ test('a page of the product the owner cannot open is refused; one they can open 
   assert.equal((await call('POST', '/api/navigate/proposals', asKanbanAgent, { path: '/settings', params: { section: 'agents' } })).status, 202);
   assert.equal((await call('POST', '/api/navigate/proposals', asKanbanAgent, { path: '/profile' })).status, 202);
   // The token's own cap never widens the owner's grants: the superadmin's agent passes.
-  assert.equal((await call('POST', '/api/navigate/proposals', asAgent, { path: '/mcp' })).status, 202);
+  assert.equal((await call('POST', '/api/navigate/proposals', asAgent, { path: '/plugins/connectors' })).status, 202);
+});
+
+test('a path from before the Plugins area leads where the page stands now, under the same grants', async () => {
+  for (const [asked, params, expected] of [
+    ['/mcp', undefined, '/plugins/connectors'],
+    ['/skills', undefined, '/plugins/skills'],
+    ['/capabilities', { tab: 'mcp' }, '/plugins/connectors'],
+    ['/capabilities', undefined, '/plugins/skills'],
+  ] as const) {
+    const r = await call('POST', '/api/navigate/proposals', asAgent, { path: asked, params });
+    assert.equal(r.status, 202, asked);
+    assert.deepEqual(r.json.proposal, { path: expected }, asked);
+    assert.match((r.json.warnings as string[])[0]!, new RegExp(`is now ${expected}`), asked);
+  }
+  const refused = await call('POST', '/api/navigate/proposals', asKanbanAgent, { path: '/mcp' });
+  assert.equal(refused.status, 400);
+  assert.deepEqual((refused.json.problems as Array<{ code: string }>).map((p) => p.code), ['page_not_allowed']);
 });
 
 test('a listed plugin page goes through without warning; a hidden one reads like any unknown path', async () => {

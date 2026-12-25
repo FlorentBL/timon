@@ -1,7 +1,7 @@
 'use client';
 
 import dynamic from 'next/dynamic';
-import { AlignHorizontalDistributeCenter, ChartNetwork, CircleDotDashed, Network, Plug, Waypoints } from 'lucide-react';
+import { AlignHorizontalDistributeCenter, ChartNetwork, CircleDotDashed, Network, Waypoints } from 'lucide-react';
 import { t } from '@/lib/i18n';
 import { AGENTS_LEFT_ZONE, AGENTS_RIGHT_ZONE } from '@/app/agents/agents-widget-rails';
 import { registerWidget } from './widget';
@@ -9,14 +9,15 @@ import { SKILL_ISLAND_KEY, parseSkillIslandParams } from '@/lib/skill-island-con
 import type { IslandParams, TabId } from '@/lib/island-tree';
 import { ISLAND_ICON_SKILL } from '@/lib/island-tab-icons';
 import { isNavSurfaceAllowed, isPageSurfaceAllowed } from '@/lib/capabilities';
-import { CAPABILITY_ROUTES, CapabilitiesPage, type CapabilityTabId } from './capabilities/capabilities-page';
 import { registerNavItem } from './nav';
-import { registerPage } from './page';
 import type { BundledClientPlugin } from './types';
 import { widgetPicto } from './widget-pictos';
 import { TOPBAR_CENTER_ZONE } from '@/components/widget-host/widget-catalog';
 import { WorkingAgentsWidget } from './working-agents/working-agents-widget';
-import { AGENT_FOLDERS_SLOT, AGENT_LOOK_STYLER_SLOT, AGENT_MASCOT_SLOT, AGENTS_CANVAS_STYLE_SLOT, AGENTS_VIEW_SLOT, PROJECT_SETTINGS_SLOT } from '@/lib/plugin-host/slots';
+import {
+  AGENT_FOLDERS_SLOT, AGENT_LOOK_STYLER_SLOT, AGENT_MASCOT_SLOT, AGENTS_CANVAS_STYLE_SLOT, AGENTS_VIEW_SLOT,
+  CONNECTORS_ACCESS_SLOT, ITEMS_PAGE_SLOT, ITEMS_ROW_SLOT, ITEMS_TILE_SLOT, PROJECT_SETTINGS_SLOT, SKILLS_HOLDERS_SLOT, SKILLS_RECIPIENTS_SLOT,
+} from '@/lib/plugin-host/slots';
 import { AGENTS_ACTION_MENU_SLOT } from '@/lib/agents-actions';
 import { ProductAgentsActionMenu } from './agents-action-menu';
 import { AGENTS_NODE_CARD_SLOT } from '@/lib/agents-node-card';
@@ -47,7 +48,15 @@ const QueueRail = dynamic(() => import('@/app/agents/queue-rail').then((m) => m.
 const NotificationRail = dynamic(() => import('@/app/agents/notification-rail').then((m) => m.NotificationRail), { ssr: false });
 const AgentInjectionsCard = dynamic(() => import('./agent-injections/agent-injections-card').then((m) => m.AgentInjectionsCard), { ssr: false });
 const ProductAgentFolders = dynamic(() => import('@/components/agent-folders/agent-folders-section').then((m) => m.ProductAgentFolders), { ssr: false });
-const ProjectAgentFoldersSetting = dynamic(() => import('@/components/agent-folders/project-agent-folders-setting').then((m) => m.ProjectAgentFoldersSetting), { ssr: false });
+// The card connectors and skills share: the Plugins area only.
+const ProductItemTile = dynamic(() => import('@/components/plugins-area/items/pieces').then((m) => m.ProductItemTile), { ssr: false });
+const ProductItemRow = dynamic(() => import('@/components/plugins-area/items/pieces').then((m) => m.ProductItemRow), { ssr: false });
+const ProductItemPage = dynamic(() => import('@/components/plugins-area/items/pieces').then((m) => m.ProductItemPage), { ssr: false });
+// The pieces several skill screens share.
+const ProductConnectorAccess = dynamic(() => import('@/components/plugins-area/connectors/access-piece').then((m) => m.ProductConnectorAccess), { ssr: false });
+const ProductSkillRecipients = dynamic(() => import('@/components/skills/skill-recipients').then((m) => m.ProductSkillRecipients), { ssr: false });
+const ProductHolderList = dynamic(() => import('@/components/skills/holder-list').then((m) => m.ProductHolderList), { ssr: false });
+const ProjectAgentFoldersSetting =dynamic(() => import('@/components/agent-folders/project-agent-folders-setting').then((m) => m.ProjectAgentFoldersSetting), { ssr: false });
 const AgentTrashPanel = dynamic(() => import('./agent-trash/agent-trash-panel').then((m) => m.AgentTrashPanel), { ssr: false });
 
 export const coreAgentsClient: BundledClientPlugin = {
@@ -66,6 +75,19 @@ export const coreAgentsClient: BundledClientPlugin = {
     // folders on its page, and the project's in its settings. A plugin that
     // takes the slot changes both at once.
     ctx.register({ slot: AGENT_FOLDERS_SLOT, fallback: true }, ProductAgentFolders);
+    // Default occupants of `items.tile`, `items.row` and `items.page` (boot
+    // slots): the card of a connector and of a skill in the Plugins area. Skills
+    // and MCP servers are routes of this module.
+    ctx.register({ slot: ITEMS_TILE_SLOT, fallback: true }, ProductItemTile);
+    ctx.register({ slot: ITEMS_ROW_SLOT, fallback: true }, ProductItemRow);
+    ctx.register({ slot: ITEMS_PAGE_SLOT, fallback: true }, ProductItemPage);
+    // Default occupants of `skills.recipients` and `skills.holders` (boot
+    // slots): who receives a skill, and the agents it can be given to, on every
+    // screen that shows them.
+    ctx.register({ slot: SKILLS_RECIPIENTS_SLOT, fallback: true }, ProductSkillRecipients);
+    ctx.register({ slot: SKILLS_HOLDERS_SLOT, fallback: true }, ProductHolderList);
+    // Default occupant of `connectors.access`: who gets an MCP server.
+    ctx.register({ slot: CONNECTORS_ACCESS_SLOT, fallback: true }, ProductConnectorAccess);
     // The extra folders of the project's agents, in the project's settings: a
     // row that counts them and opens their list (TODO #505).
     ctx.register({ slot: PROJECT_SETTINGS_SLOT, key: 'agent-folders', order: 30 }, ProjectAgentFoldersSetting);
@@ -110,8 +132,8 @@ export const coreAgentsClient: BundledClientPlugin = {
     // Deleted agents, under the trash settings (TODO #476). Same curtain as the
     // Agents page: a viewer who may not open it has no trash to see either.
     if (isNavSurfaceAllowed(ctx.caps, '/agents')) ctx.register({ slot: 'settings.agenttrash' }, AgentTrashPanel);
-    // A skill opens in the island workspace, under the same curtain as its tab:
-    // the permission, not the nav zone a layout may hide (`/skills` stays reachable).
+    // A skill opens in the island workspace, under the same curtain as its space:
+    // the permission, not the nav zone a layout may hide.
     if (isNavSurfaceAllowed(ctx.caps, '/skills')) {
       ctx.register({
         slot: 'island.content',
@@ -135,14 +157,5 @@ export const coreAgentsClient: BundledClientPlugin = {
         },
       }, SkillIsland);
     }
-    // Skills and MCP servers are agent configuration (/api/skills and /api/mcp
-    // are routes of this module): one entry, a tab each. A tab follows its own
-    // zone and permission, so hiding one leaves the other.
-    const tabs = (['skills', 'mcp'] as const).filter((id: CapabilityTabId) => (
-      ctx.zoneVisible(`nav.${id}`) && isNavSurfaceAllowed(ctx.caps, `/${id}`)
-    ));
-    if (tabs.length === 0) return;
-    registerNavItem(ctx, { href: '/capabilities', labelKey: 'nav.capabilities', icon: Plug, order: 240, activeRoutes: CAPABILITY_ROUTES });
-    registerPage(ctx, { route: '/capabilities', Component: function Capabilities() { return <CapabilitiesPage tabs={tabs} />; } });
   },
 };

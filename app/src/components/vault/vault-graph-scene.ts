@@ -91,7 +91,15 @@ export interface SceneOptions {
   onClick: (node: SceneNode) => void;
   /** Any user gesture — used to pause the automatic rotation. */
   onInteract: () => void;
+  /** Stands in for the WebGL renderer where there is no GPU (tests). */
+  createRenderer?: () => SceneRenderer;
 }
+
+/** The part of `WebGLRenderer` the scene drives. */
+export type SceneRenderer = Pick<
+  WebGLRenderer,
+  'domElement' | 'setPixelRatio' | 'setSize' | 'setClearColor' | 'render' | 'dispose' | 'forceContextLoss'
+>;
 
 // Lighting copied as is from `3d-force-graph` so nodes look exactly as they did
 // before the switch (ambient strongly dominant).
@@ -141,7 +149,7 @@ const LABEL_DELAY_MS = 500;
 
 export class VaultGraphScene {
   private readonly opts: SceneOptions;
-  private readonly renderer: WebGLRenderer;
+  private readonly renderer: SceneRenderer;
   private readonly scene: Scene;
   private readonly camera: PerspectiveCamera;
   private readonly controls: TrackballControls;
@@ -196,12 +204,17 @@ export class VaultGraphScene {
   constructor(opts: SceneOptions) {
     this.opts = opts;
 
-    this.renderer = new WebGLRenderer({ antialias: true, alpha: true });
+    this.renderer = opts.createRenderer?.() ?? new WebGLRenderer({ antialias: true, alpha: true });
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
     this.renderer.setSize(opts.width, opts.height, false);
     this.renderer.setClearColor(0x000000, 0);
     opts.container.appendChild(this.renderer.domElement);
-    this.renderer.domElement.style.display = 'block';
+    // `setSize(…, false)` only sizes the drawing buffer. Without a CSS size the
+    // canvas is laid out at that buffer's size — twice the panel on a HiDPI
+    // screen, which pushes the centre of the graph to its bottom-right corner.
+    Object.assign(this.renderer.domElement.style, {
+      display: 'block', width: '100%', height: '100%',
+    } satisfies Partial<CSSStyleDeclaration>);
 
     // Recreates the label `3d-force-graph` showed near the cursor. Its native
     // version wrote in light lavender, unreadable on the graph's light

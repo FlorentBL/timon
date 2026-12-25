@@ -1,0 +1,46 @@
+{
+  "pluginsInstalled": {
+    "title": "Installed",
+    "removeFilter": "Remove the filter {filter}",
+    "empty": "No plugin installed",
+    "emptyText": "What you install appears here.",
+    "discover": "Discover plugins",
+    "noName": "Nothing by that name among the installed",
+    "noNameText": "It may be in the marketplace.",
+    "skills": "{brand} skills",
+    "otherSkills": "Other skills",
+    "seeSkills": "{count, plural, one {See # skill} other {See the # skills}}",
+    "versions": "{from} → {to}",
+    "view": "View",
+    "viewNamed": "View {name}",
+    "updateAll": "Update all",
+    "updating": "Updating…",
+    "needsAgreement": "Needs your approval",
+    "updateRefused": "The update is installed, but Timon did not load it: {reason}",
+    "updateNotInstallable": "This version cannot be installed.",
+    "summary": {
+      "done": "{count, plural, one {# plugin updated.} other {# plugins updated.}}",
+      "consent": "{count, plural, one {# update is waiting for your approval.} other {# updates are waiting for your approval.}}",
+      "failed": "{count, plural, one {# update failed.} other {# updates failed.}}"
+    },
+    "reason": {
+      "unsigned": "Unsigned: Timon did not load it.",
+      "tampered": "Its files no longer match its signature: Timon did not load it.",
+      "unlicensed": "Your licence does not allow it.",
+      "api-version": "It needs another version of Timon.",
+      "node-engine": "It needs another version of Node.js than the one that runs plugins.",
+      "manifest": "Its description file is invalid.",
+      "duplicate-id": "Another plugin already uses its ID.",
+      "forbidden-inject": "It asks for access that plugins cannot have.",
+      "import": "Its code could not start.",
+      "migration": "Its data could not be prepared.",
+      "failed": "It stopped with an error."
+    },
+    "group": {
+      "attention": "To check",
+      "updates": "To update",
+      "active": "On",
+      "disabled": "Off"
+    }
+  }
+}

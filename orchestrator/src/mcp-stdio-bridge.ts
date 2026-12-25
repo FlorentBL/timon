@@ -400,7 +400,7 @@ function json(res: ServerResponse, status: number, payload: unknown): void {
 function unavailable(res: ServerResponse, messages: JsonRpcMessage[], batch: boolean, serverId: string): void {
   const requests = messages.filter(isRequest);
   if (!requests.length) { res.writeHead(202).end(); return; }
-  const errors = requests.map((m) => errorResponse(m.id as JsonRpcId, -32001, `MCP server ${serverId} could not be started: check it on Timon's MCP servers page.`));
+  const errors = requests.map((m) => errorResponse(m.id as JsonRpcId, -32001, `MCP server ${serverId} could not be started: check it in Timon, under Marketplace → MCP connectors.`));
   json(res, 200, batch ? errors : errors[0]);
 }
 

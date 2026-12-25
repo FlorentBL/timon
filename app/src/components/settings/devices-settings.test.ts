@@ -284,7 +284,7 @@ test('a code from another machine opens the Machines form when the module runs h
   }
 });
 
-test('a Machines module the licence leaves out is explained, with its card in Plugins', async () => {
+test('a Machines module the licence leaves out is explained, with its card in Marketplace', async () => {
   const realFetch = globalThis.fetch;
   const calls: Call[] = [];
   installFetch(calls, (input) => (input === '/api/ui/capabilities'
@@ -303,8 +303,8 @@ test('a Machines module the licence leaves out is explained, with its card in Pl
       assert.ok(help);
       assert.match(help.textContent ?? '', /not included in your licence/);
       assert.match(help.textContent ?? '', /Settings → Plugins → Machines → Add a machine/);
-      const link = Array.from(help.querySelectorAll('a')).find((a) => a.textContent === 'Open Machines in Plugins');
-      assert.equal(link?.getAttribute('href'), '/plugins?q=%40timon%2Fmachines');
+      const link = Array.from(help.querySelectorAll('a')).find((a) => a.textContent === 'Open Machines in Marketplace');
+      assert.equal(link?.getAttribute('href'), '/plugins/modules?q=%40timon%2Fmachines');
     });
   } finally {
     Object.defineProperty(globalThis, 'fetch', { value: realFetch, configurable: true, writable: true });

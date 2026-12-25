@@ -166,6 +166,7 @@ const NEXT = {
   cancelled: 'The sequence was cancelled.',
   expired: 'The sequence ran out of time.',
   result_unknown: 'The step may have taken effect. Take a snapshot or a screenshot before anything else; never repeat it blindly.',
+  user_driving: 'The user is driving this tab. Take a snapshot or a screenshot and continue from what you see.',
   confirmation_required: 'The page asks for a decision (dialog or permission). Read it with list_pages; answering is your call, not the sequence\'s.',
   target_changed: 'The target, tab or document changed. Take a new snapshot.',
   origin_changed: 'The page left the origin the sequence started on. Check where it landed before continuing.',
@@ -177,6 +178,7 @@ const NEXT = {
 function reasonOf(error, signal, timeoutNote) {
   const message = String(error?.message ?? '');
   if (error?.code === 'browser_result_unknown') return 'result_unknown';
+  if (error?.code === 'browser_user_driving') return 'user_driving';
   if (signal.aborted) return 'cancelled';
   if (message === timeoutNote || error?.code === 'browser_command_timeout') return 'expired';
   if (/Timed out waiting for the page condition/.test(message)) return 'condition_unmet';

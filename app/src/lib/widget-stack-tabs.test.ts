@@ -11,6 +11,8 @@ import test from 'node:test';
  */
 const mounts = { list: 0, plain: 0, third: 0 };
 let reloads = 0;
+let quietRenders = 0;
+let renderPage: () => void = () => {};
 const seenTabbed: boolean[] = [];
 
 async function mountStack(stored: Array<{ id: string } & Record<string, unknown>>) {
@@ -44,7 +46,14 @@ async function mountStack(stored: Array<{ id: string } & Record<string, unknown>
   const { WidgetHost } = await import('../components/widget-host/widget-host');
   const { WidgetZone } = await import('../components/widget-host/widget-zone');
   const { useWidgetAttention, useWidgetCount, useWidgetInFront, useWidgetMenu } = await import('../components/widget-host/widget-self');
+  const { useSortable } = await import('@dnd-kit/sortable');
   const h = React.createElement;
+  // The page around the zone, which renders for reasons of its own.
+  function PageOf() {
+    const [, again] = React.useReducer((n: number) => n + 1, 0);
+    renderPage = again;
+    return h(WidgetZone, { zone: 'droite', slot: 'cockpit.widget', label: 'Cockpit' });
+  }
 
   // A list that counts its rows and hands its reload button to the menu.
   function List() {
@@ -68,8 +77,17 @@ async function mountStack(stored: Array<{ id: string } & Record<string, unknown>
     return h('p', { 'data-third-body': '', 'data-front': String(front) }, 'third');
   }
 
+  // A widget that renders for its contexts alone: what its card tells it, and the zone's drag order.
+  const Quiet = React.memo(function Quiet() {
+    quietRenders += 1;
+    useWidgetCount(1);
+    useSortable({ id: 'plugin:@timon/fixture:quiet' });
+    return h('p', { 'data-quiet-body': '' }, 'quiet');
+  }, () => true);
+
   resetSlotsForTests();
   declareSlot('cockpit.widget', 'list');
+  register({ slot: 'cockpit.widget', pluginId: '@timon/fixture', key: 'quiet', widget: { title: 'Quiet' } }, Quiet as never);
   register({ slot: 'cockpit.widget', pluginId: '@timon/fixture', key: 'list', widget: { title: 'Pull requests', tabTitle: 'PR', liveCount: true, frame: 'none' } }, List as never);
   register({ slot: 'cockpit.widget', pluginId: '@timon/fixture', key: 'plain', widget: { title: 'Plain' } }, Plain as never);
   register({ slot: 'cockpit.widget', pluginId: 'third', key: 'x', widget: { title: 'Third party', tabTitle: 'T', liveCount: true } }, Third as never);
@@ -80,7 +98,7 @@ async function mountStack(stored: Array<{ id: string } & Record<string, unknown>
     root.render(h(PathnameContext.Provider, { value: '/' },
       h(SearchParamsContext.Provider, { value: new URLSearchParams() },
         h(WorkspaceLayoutProvider, null,
-          h(WidgetHost, null, h(WidgetZone, { zone: 'droite', slot: 'cockpit.widget', label: 'Cockpit' }))))));
+          h(WidgetHost, null, h(PageOf))))));
   });
   await until(() => document.querySelectorAll('[data-widget-id]').length > 0, 'the stored cards to be painted');
   const cleanup = async () => {
@@ -162,6 +180,22 @@ test('a stacked widget hands its header button to the menu; alone, it keeps it a
     assert.ok(document.querySelector('[data-own-count]'), 'and the widget paints its count by its title');
   } finally {
     await alone.cleanup();
+  }
+});
+
+test('a page that renders again tells its widgets nothing new: a widget that depends on nothing else stays put', async () => {
+  reset();
+  const { React, until, cleanup } = await mountStack([
+    { id: 'plugin:@timon/fixture:quiet', rail: 'droite', rang: 0, hauteur: 200 },
+    { id: 'plugin:@timon/fixture:plain', rail: 'droite', rang: 1, hauteur: 200 },
+  ]);
+  try {
+    await until(() => !!document.querySelector('[data-quiet-body]'), 'the widget to be painted');
+    const before = quietRenders;
+    for (let i = 0; i < 3; i += 1) await React.act(async () => { renderPage(); });
+    assert.equal(quietRenders, before);
+  } finally {
+    await cleanup();
   }
 });
 

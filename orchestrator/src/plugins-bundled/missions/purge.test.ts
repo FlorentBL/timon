@@ -244,9 +244,12 @@ test('each reference gets its fate, in one transaction', () => {
     if (!cols.length) continue;
     const names: string[] = [];
     const values: unknown[] = [];
+    // Only a sole INTEGER primary key is the rowid, filled by SQLite; a column
+    // of a composite key (series_plan_rounds.round) needs a value.
+    const rowidAlias = (c: { type: string; pk: number }) => c.pk > 0 && /INT/i.test(c.type) && cols.filter((k) => k.pk > 0).length === 1;
     for (const c of cols) {
       if (c.name === ref.column) { names.push(c.name); values.push(id); continue; }
-      if ((c.required || c.pk) && c.dflt === null && !(c.pk && /INT/i.test(c.type))) {
+      if ((c.required || c.pk) && c.dflt === null && !rowidAlias(c)) {
         names.push(c.name);
         n += 1;
         values.push(/INT|REAL/i.test(c.type) ? n : `seed-${n}-${randomUUID()}`);

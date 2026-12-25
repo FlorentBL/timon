@@ -76,6 +76,12 @@ const CASES: Array<[string, Record<string, unknown>, string, Record<string, unkn
   ['pipeline_run', { id: 'p', input: { a: 1 } }, 'POST /api/pipelines/p/run', { input: { a: 1 } }],
   ['pipeline_run_status', { run_id: 'r' }, 'GET /api/pipelines/runs/r'],
   ['pipeline_delete', { id: 'p' }, 'DELETE /api/pipelines/p'],
+  ['kanban_pipeline_list', {}, 'GET /api/kanban/pipelines'],
+  ['kanban_pipeline_get', { id: 'p' }, 'GET /api/kanban/pipelines/p'],
+  ['kanban_pipeline_get', { id: 'p', project: 'shop' }, 'GET /api/kanban/pipelines/p?project=shop'],
+  ['kanban_step_list', {}, 'GET /api/kanban/steps'],
+  ['kanban_step_get', { id: 's' }, 'GET /api/kanban/steps/s'],
+  ['kanban_step_get', { id: 's', version: 2 }, 'GET /api/kanban/steps/s?version=2'],
   ['routine_list', {}, 'GET /api/routines'],
   ['routine_create', { name: 'n', agent_name: 'a', cron: '0 * * * *', prompt: 'p' }, 'POST /api/routines', { cron_expr: '0 * * * *', enabled: true }],
   ['routine_update', { id: '7', cron: '1 * * * *', enabled: false }, 'PUT /api/routines/7', { cron_expr: '1 * * * *', enabled: false }],
@@ -102,6 +108,8 @@ const CASES: Array<[string, Record<string, unknown>, string, Record<string, unkn
   ['browser_annotations_resolve', { id: 'ba-1', status: 'dismissed', reason: 'no' }, 'POST /api/native-browser/annotations/ba-1/resolve', { status: 'dismissed', reason: 'no' }],
   ['plugin_list', {}, 'GET /api/plugins'],
   ['plugin_set_enabled', { id: '@timon/x', enabled: false }, 'POST /api/plugins/%40timon%2Fx/enabled', { enabled: false }],
+  ['marketplace_search', { query: 'kanban', channel: 'beta', limit: 5 }, 'GET /api/marketplace/plugins?q=kanban&channel=beta&limit=5'],
+  ['marketplace_get', { id: 'kanban-stats' }, 'GET /api/marketplace/plugins/kanban-stats'],
   ['doctor', {}, 'GET /api/doctor'],
   ['health', {}, 'GET /api/health/resources'],
   ['backup_status', {}, 'GET /api/backup/status'],
@@ -567,6 +575,59 @@ test('computer: computer_use_propose and `timon computer propose` take the same 
   });
 });
 
+test('Kanban proposals: the propose tools and `timon task … propose` take the same routes with the same body; a proposal needs a mission', async () => {
+  await withDaemon(async (base, seen) => {
+    const dir = mkdtempSync(join(tmpdir(), 'timon-parity-proposal-'));
+    const steps = [{ id: 'code', kind: 'code', role: 'code', terminal: true }];
+    const wanted = { name: 'Flow', steps, rationale: 'why' };
+    const [outside] = await session(base, [{ method: 'tools/call', params: { name: 'kanban_pipeline_propose', arguments: wanted } }]);
+    assert.equal(outside!.result?.isError, true, 'outside a mission there is no conversation to show the card in');
+    seen.length = 0;
+    await session(base, [{ method: 'tools/call', params: { name: 'kanban_pipeline_propose', arguments: wanted } }], true);
+    assert.deepEqual(seen.find((s) => s.url === '/api/kanban/pipeline-proposals')?.body, wanted);
+    seen.length = 0;
+    const file = join(dir, 'steps.json');
+    writeFileSync(file, JSON.stringify(steps));
+    let run = await cli(base, ['task', 'pipeline', 'propose', '--name', 'Flow', '--file', file, '--rationale', 'why']);
+    assert.equal(run.code, 0, run.out);
+    assert.deepEqual(seen.find((s) => s.url === '/api/kanban/pipeline-proposals')?.body, wanted);
+    // A change: the pipeline, the version it starts from, what changes.
+    const change = { pipeline_id: 'p', version: 2, name: 'Renamed', rationale: 'clearer' };
+    seen.length = 0;
+    await session(base, [{ method: 'tools/call', params: { name: 'kanban_pipeline_propose', arguments: change } }], true);
+    assert.deepEqual(seen.find((s) => s.url === '/api/kanban/pipeline-proposals')?.body, change);
+    seen.length = 0;
+    run = await cli(base, ['task', 'pipeline', 'propose', '--pipeline', 'p', '--version', '2', '--name', 'Renamed', '--rationale', 'clearer']);
+    assert.equal(run.code, 0, run.out);
+    assert.deepEqual(seen.find((s) => s.url === '/api/kanban/pipeline-proposals')?.body, change);
+    assert.equal((await cli(base, ['task', 'pipeline', 'propose', '--pipeline', 'p', '--name', 'x', '--rationale', 'r'])).code, 64, 'a change names its version');
+    assert.equal((await cli(base, ['task', 'pipeline', 'propose', '--name', 'x', '--file', file])).code, 64, 'a rationale is required');
+    // A step template.
+    const step = { template_id: 's', version: 1, instructions: 'i', reset: ['model'], rationale: 'why' };
+    // The MCP tool takes the template's fields in one object; the daemon gets the same flat body as from the CLI.
+    const stepArgs = { template_id: 's', version: 1, template: { instructions: 'i' }, reset: ['model'], rationale: 'why' };
+    seen.length = 0;
+    await session(base, [{ method: 'tools/call', params: { name: 'kanban_step_propose', arguments: stepArgs } }], true);
+    assert.deepEqual(seen.find((s) => s.url === '/api/kanban/step-proposals')?.body, step);
+    seen.length = 0;
+    const fields = join(dir, 'step.json');
+    writeFileSync(fields, JSON.stringify({ instructions: 'i' }));
+    run = await cli(base, ['task', 'step', 'propose', '--template', 's', '--version', '1', '--file', fields, '--reset', 'model', '--rationale', 'why']);
+    assert.equal(run.code, 0, run.out);
+    assert.deepEqual(seen.find((s) => s.url === '/api/kanban/step-proposals')?.body, step);
+    const [stepOutside] = await session(base, [{ method: 'tools/call', params: { name: 'kanban_step_propose', arguments: stepArgs } }]);
+    assert.equal(stepOutside!.result?.isError, true);
+    // Reading the outcome.
+    seen.length = 0;
+    await session(base, [{ method: 'tools/call', params: { name: 'kanban_proposal_get', arguments: { id: 'x' } } }], true);
+    assert.ok(seen.some((s) => s.method === 'GET' && s.url === '/api/kanban/proposals/x'));
+    seen.length = 0;
+    assert.equal((await cli(base, ['task', 'proposal', 'get', 'x'])).code, 0);
+    assert.ok(seen.some((s) => s.method === 'GET' && s.url === '/api/kanban/proposals/x'));
+    assert.equal((await cli(base, ['task', 'proposal', 'get'])).code, 64);
+  });
+});
+
 test('skill attachments: the MCP tools and `timon skill` take the same routes, with the same body', async () => {
   await withDaemon(async (base, seen) => {
     await session(base, [
@@ -722,6 +783,137 @@ test('routine extras: the MCP tools and `timon routine` send the same lists, and
     seen.length = 0;
     assert.equal((await cli(base, ['routine', 'update', '7', '--extra-mcp', ''])).code, 0);
     assert.deepEqual(seen.find((x) => x.url === '/api/routines/7')?.body, { extra_mcp_servers: [] }, 'an empty value clears');
+  });
+});
+
+test('Kanban pipelines: the MCP tools and `timon task pipeline` take the same routes, with the same body', async () => {
+  await withDaemon(async (base, seen) => {
+    const steps = [{ id: 'code', kind: 'code', role: 'code', terminal: true }];
+    const dir = mkdtempSync(join(tmpdir(), 'timon-kanban-pipeline-'));
+    const stepsFile = join(dir, 'steps.json');
+    writeFileSync(stepsFile, JSON.stringify(steps));
+    const objectFile = join(dir, 'pipeline.json');
+    writeFileSync(objectFile, JSON.stringify({ id: 'mine', name: 'From the file', steps }));
+    const pairs: Array<[string, Record<string, unknown>, string[]]> = [
+      ['kanban_pipeline_list', {}, ['task', 'pipeline', 'list']],
+      ['kanban_pipeline_get', { id: 'full' }, ['task', 'pipeline', 'get', 'full']],
+      ['kanban_pipeline_get', { id: 'mine', project: 'shop' }, ['task', 'pipeline', 'get', 'mine', '--project', 'shop']],
+    ];
+    for (const [tool, args, argv] of pairs) {
+      seen.length = 0;
+      await session(base, [{ method: 'tools/call', params: { name: tool, arguments: args } }]);
+      const viaMcp = seen.filter((x) => x.url.startsWith('/api/kanban/pipelines'));
+      assert.equal(viaMcp.length, 1, tool);
+      seen.length = 0;
+      const run = await cli(base, argv);
+      assert.equal(run.code, 0, `${argv.join(' ')}: ${run.out}`);
+      const viaCli = seen.filter((x) => x.url.startsWith('/api/kanban/pipelines'));
+      assert.deepEqual(viaCli.map((x) => `${x.method} ${x.url}`), viaMcp.map((x) => `${x.method} ${x.url}`), argv.join(' '));
+      assert.deepEqual(viaCli[0]?.body ?? {}, viaMcp[0]?.body ?? {}, argv.join(' '));
+    }
+    // Writing is the CLI's only (an agent proposes, kanban_pipeline_propose): no MCP tool, the operator's routes.
+    const writes: Array<[string[], string, Record<string, unknown>?]> = [
+      [['task', 'pipeline', 'create', '--name', 'Mine', '--id', 'mine', '--file', stepsFile], 'POST /api/kanban/pipelines', { name: 'Mine', id: 'mine', steps }],
+      [['task', 'pipeline', 'update', 'mine', '--name', 'Renamed', '--file', stepsFile, '--version', '3'], 'PATCH /api/kanban/pipelines/mine', { name: 'Renamed', steps, version: 3 }],
+      [['task', 'pipeline', 'update', 'mine', '--name', 'Renamed'], 'PATCH /api/kanban/pipelines/mine', { name: 'Renamed' }],
+      [['task', 'pipeline', 'duplicate', 'full', '--id', 'mine', '--name', 'Mine'], 'POST /api/kanban/pipelines/full/duplicate', { id: 'mine', name: 'Mine' }],
+      [['task', 'pipeline', 'delete', 'mine'], 'DELETE /api/kanban/pipelines/mine'],
+    ];
+    for (const [argv, route, body] of writes) {
+      seen.length = 0;
+      const run = await cli(base, argv);
+      assert.equal(run.code, 0, `${argv.join(' ')}: ${run.out}`);
+      const sent = seen.filter((x) => x.url.startsWith('/api/kanban/pipelines'));
+      assert.deepEqual(sent.map((x) => `${x.method} ${x.url}`), [route], argv.join(' '));
+      if (body) assert.deepEqual(sent[0]?.body, body, argv.join(' '));
+    }
+    const [writeTool] = await session(base, [{ method: 'tools/call', params: { name: 'kanban_pipeline_create', arguments: { name: 'x', steps } } }]);
+    assert.equal(writeTool!.result?.isError ?? !!writeTool!.error, true, 'no MCP tool writes a pipeline');
+    // A file holding the whole object gives its id and name; a flag wins over it.
+    seen.length = 0;
+    assert.equal((await cli(base, ['task', 'pipeline', 'create', '--file', objectFile])).code, 0);
+    assert.deepEqual(seen.find((x) => x.url === '/api/kanban/pipelines')?.body, { id: 'mine', name: 'From the file', steps });
+    seen.length = 0;
+    assert.equal((await cli(base, ['task', 'pipeline', 'create', '--name', 'Flag', '--file', objectFile])).code, 0);
+    assert.equal((seen.find((x) => x.url === '/api/kanban/pipelines')?.body as { name?: string })?.name, 'Flag');
+    // Missing id, nothing to change, no name, a bad version: a usage error, never a request.
+    seen.length = 0;
+    assert.equal((await cli(base, ['task', 'pipeline', 'get'])).code, 64);
+    assert.equal((await cli(base, ['task', 'pipeline', 'get', 'mine', '--project'])).code, 64);
+    assert.equal((await cli(base, ['task', 'pipeline', 'update', 'mine'])).code, 64);
+    assert.equal((await cli(base, ['task', 'pipeline', 'update', 'mine', '--name', 'x', '--version', 'two'])).code, 64);
+    assert.equal((await cli(base, ['task', 'pipeline', 'create', '--file', stepsFile])).code, 64);
+    assert.equal((await cli(base, ['task', 'pipeline', 'duplicate'])).code, 64);
+    assert.equal((await cli(base, ['task', 'pipeline', 'nope'])).code, 64);
+    assert.equal(seen.filter((x) => x.url.startsWith('/api/kanban/pipelines')).length, 0);
+  });
+});
+
+test('Kanban step library: the MCP tools and `timon task step` take the same routes, with the same body', async () => {
+  await withDaemon(async (base, seen) => {
+    const fields = {
+      executor: 'agent', kind: 'review', instructions: 'Look for secrets.',
+      output: { verdict: { type: 'enum', values: ['pass', 'changes_requested'] } },
+      proof: [{ id: 'review_verdict', field: 'verdict', equals: 'pass' }],
+    };
+    const dir = mkdtempSync(join(tmpdir(), 'timon-kanban-step-'));
+    const fieldsFile = join(dir, 'fields.json');
+    writeFileSync(fieldsFile, JSON.stringify(fields));
+    const objectFile = join(dir, 'template.json');
+    writeFileSync(objectFile, JSON.stringify({ id: 'audit', name: 'From the file', ...fields, unknown_key: 'dropped' }));
+    const pairs: Array<[string, Record<string, unknown>, string[]]> = [
+      ['kanban_step_list', {}, ['task', 'step', 'list']],
+      ['kanban_step_get', { id: 'review' }, ['task', 'step', 'get', 'review']],
+      ['kanban_step_get', { id: 'audit', version: 2 }, ['task', 'step', 'get', 'audit', '--version', '2']],
+    ];
+    for (const [tool, args, argv] of pairs) {
+      seen.length = 0;
+      await session(base, [{ method: 'tools/call', params: { name: tool, arguments: args } }]);
+      const viaMcp = seen.filter((x) => x.url.startsWith('/api/kanban/steps'));
+      assert.equal(viaMcp.length, 1, tool);
+      seen.length = 0;
+      const run = await cli(base, argv);
+      assert.equal(run.code, 0, `${argv.join(' ')}: ${run.out}`);
+      const viaCli = seen.filter((x) => x.url.startsWith('/api/kanban/steps'));
+      assert.deepEqual(viaCli.map((x) => `${x.method} ${x.url}`), viaMcp.map((x) => `${x.method} ${x.url}`), argv.join(' '));
+      assert.deepEqual(viaCli[0]?.body ?? {}, viaMcp[0]?.body ?? {}, argv.join(' '));
+    }
+    // Writing is the CLI's only (an agent proposes, kanban_step_propose): no MCP tool, the operator's routes.
+    const writes: Array<[string[], string, Record<string, unknown>?]> = [
+      [['task', 'step', 'create', '--name', 'Audit', '--id', 'audit', '--file', fieldsFile], 'POST /api/kanban/steps', { name: 'Audit', id: 'audit', ...fields }],
+      [['task', 'step', 'update', 'audit', '--name', 'Renamed', '--file', fieldsFile, '--version', '3'], 'PATCH /api/kanban/steps/audit', { name: 'Renamed', ...fields, version: 3 }],
+      [['task', 'step', 'update', 'audit', '--reset', 'model, backend,icon', '--version', '2'], 'PATCH /api/kanban/steps/audit', { reset: ['model', 'backend', 'icon'], version: 2 }],
+      [['task', 'step', 'duplicate', 'review', '--id', 'mine', '--name', 'Mine'], 'POST /api/kanban/steps/review/duplicate', { id: 'mine', name: 'Mine' }],
+      [['task', 'step', 'delete', 'audit'], 'DELETE /api/kanban/steps/audit'],
+    ];
+    for (const [argv, route, body] of writes) {
+      seen.length = 0;
+      const run = await cli(base, argv);
+      assert.equal(run.code, 0, `${argv.join(' ')}: ${run.out}`);
+      const sent = seen.filter((x) => x.url.startsWith('/api/kanban/steps'));
+      assert.deepEqual(sent.map((x) => `${x.method} ${x.url}`), [route], argv.join(' '));
+      if (body) assert.deepEqual(sent[0]?.body, body, argv.join(' '));
+    }
+    const [writeTool] = await session(base, [{ method: 'tools/call', params: { name: 'kanban_step_create', arguments: { name: 'x' } } }]);
+    assert.equal(writeTool!.result?.isError ?? !!writeTool!.error, true, 'no MCP tool writes a step template');
+    // A file holding the whole object gives its id and name, never an unknown key; a flag wins over it.
+    seen.length = 0;
+    assert.equal((await cli(base, ['task', 'step', 'create', '--file', objectFile])).code, 0);
+    assert.deepEqual(seen.find((x) => x.url === '/api/kanban/steps')?.body, { id: 'audit', name: 'From the file', ...fields });
+    seen.length = 0;
+    assert.equal((await cli(base, ['task', 'step', 'create', '--name', 'Flag', '--file', objectFile])).code, 0);
+    assert.equal((seen.find((x) => x.url === '/api/kanban/steps')?.body as { name?: string })?.name, 'Flag');
+    // Missing id, nothing to change, no name, a bad version: a usage error, never a request.
+    seen.length = 0;
+    assert.equal((await cli(base, ['task', 'step', 'get'])).code, 64);
+    assert.equal((await cli(base, ['task', 'step', 'get', 'audit', '--version', 'two'])).code, 64);
+    assert.equal((await cli(base, ['task', 'step', 'update', 'audit'])).code, 64);
+    assert.equal((await cli(base, ['task', 'step', 'update', 'audit', '--reset', ' , '])).code, 64);
+    assert.equal((await cli(base, ['task', 'step', 'create', '--file', fieldsFile])).code, 64);
+    assert.equal((await cli(base, ['task', 'step', 'delete', 'audit', '--force'])).code, 64);
+    assert.equal((await cli(base, ['task', 'step', 'duplicate'])).code, 64);
+    assert.equal((await cli(base, ['task', 'step', 'nope'])).code, 64);
+    assert.equal(seen.filter((x) => x.url.startsWith('/api/kanban/steps')).length, 0);
   });
 });
 

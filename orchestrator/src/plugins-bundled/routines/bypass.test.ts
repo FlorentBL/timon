@@ -5,7 +5,7 @@
  * thread and audited. Every other mode keeps it off until the user switches it
  * on (`needs_activation`, `routine_enable_by_agent`).
  */
-import { createTestAccount } from '../../../tests/helpers/accounts.js';
+import { createTestAccount, grantTestPermissions } from '../../../tests/helpers/accounts.js';
 import '../../test-home.js';
 import '../../../tests/helpers/paid-license.js';
 import { test } from 'node:test';
@@ -22,6 +22,8 @@ const { dbApi } = await import('../../db.js');
 const { AGENTS_DIR } = await import('../../paths.js');
 const { createDaemonAuthMiddleware } = await import('../http/auth.js');
 const { registerRoutes } = await import('./routes.js');
+const { registerRoutes: registerTriggerRoutes } = await import('../triggers/routes.js');
+const { createRoutine } = await import('../../routines.js');
 const { createBodyParser } = await import('../../kernel/body-parser.js');
 const { TRIGGER_CREATED_UNATTENDED_EVENT } = await import('../../triggers/unattended.js');
 const { switchOffUnapprovedAgentTriggers } = await import('../triggers/index.js');
@@ -54,6 +56,7 @@ app.use((req, res, next) => {
 });
 app.use(createBodyParser());
 registerRoutes(app);
+registerTriggerRoutes(app);
 const server = app.listen(0, '127.0.0.1');
 await once(server, 'listening');
 const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
@@ -148,6 +151,30 @@ test('any other mode: saved off, cannot be switched on by the agent, switched of
   assert.equal(reshaped.status, 200);
   assert.equal((reshaped.body.routine as Json).enabled, 0);
   assert.equal(reshaped.body.needs_activation, true);
+});
+
+test('an agent cannot test a switched-off routine into tools it could not give it', async () => {
+  // A real run needs the account itself to hold what the action does.
+  grantTestPermissions(dbApi, owner.id, TOKEN);
+  // Saved by a person with a tool the agent does not hold.
+  const { id } = createRoutine({
+    name: 'Granted', agent_name: 'helper', prompt: 'nightly digest', cron_expr: '0 3 * * *',
+    extra_allowed_tools: ['Bash'], enabled: false, ownerUserId: owner.id,
+  });
+  const run = (as: string | null, body: Json = { execute: true }) => api('POST', `/api/triggers/${id}/test`, body, as);
+  const tasks = () => dbApi.listTasks().filter((t) => t.routine_id === id);
+
+  assert.equal((await run(null)).status, 401);
+  assert.equal((await run('auto', {})).status, 200, 'a dry run changes nothing');
+  const refused = await run('auto');
+  assert.equal(refused.status, 403, JSON.stringify(refused.body));
+  assert.equal(tasks().length, 0);
+
+  // Switched on by the person: the agent's run is what the schedule does anyway.
+  dbApi.updateRoutine(id, { enabled: true });
+  const allowed = await run('auto');
+  assert.equal(allowed.body.status, 'received', JSON.stringify(allowed.body));
+  assert.equal(tasks()[0]?.extra_allowed_tools, '["Bash"]');
 });
 
 test('an anonymous request is refused', async () => {

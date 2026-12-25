@@ -23,6 +23,32 @@ function status(timon: Record<string, unknown>): PluginStatus {
   };
 }
 
+test('categories and declared permissions, from the manifest or deduced from the kind', () => {
+  const declared = toPublicPlugin(status({
+    id: 'acme-mail', kind: 'widget', client: { slots: ['cockpit.widget'] },
+    categories: ['communication', 'finance'], permissions: ['http:outbound'],
+  }), NO_BUNDLES);
+  assert.deepEqual(declared.categories, ['communication', 'other']);
+  assert.deepEqual(declared.permissions, ['http:outbound']);
+  assert.deepEqual(declared.sensitivePermissions, [], 'reaching a declared host is not one the page flags');
+
+  // The hosts are only said for a plugin that asks to contact them.
+  const mail = status({
+    id: 'acme-reader', kind: 'widget', client: { slots: ['cockpit.widget'] },
+    permissions: ['missions:transcript', 'storage', 'http:outbound'], http: { hosts: [{ host: 'api.acme.com' }] },
+  });
+  assert.deepEqual(toPublicPlugin(mail, NO_BUNDLES).sensitivePermissions, ['missions:transcript']);
+  assert.deepEqual(toPublicPlugin(mail, NO_BUNDLES).httpHosts, ['api.acme.com']);
+
+  const theme = status({ id: 'acme-theme', kind: 'theme', client: { slots: ['theme'] } });
+  assert.deepEqual(toPublicPlugin(theme, NO_BUNDLES).categories, ['appearance']);
+  const refused = toPublicPlugin({ ...theme, manifest: null }, NO_BUNDLES);
+  assert.deepEqual([refused.categories, refused.permissions], [['other'], []]);
+
+  const bundled = toPublicBundled({ id: '@timon/settings', tier: 'core', active: true, reason: null, missing: [], wanted: 'auto' });
+  assert.deepEqual([bundled.categories, bundled.permissions], [['other'], []]);
+});
+
 test('no dictation block for a plugin of another kind, a bundled module, or an unreadable manifest', () => {
   const widget = status({ id: 'acme-widget', kind: 'widget', client: { slots: ['cockpit.widget'] } });
   assert.equal(toPublicPlugin(widget, NO_BUNDLES).dictation, null);

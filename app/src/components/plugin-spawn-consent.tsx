@@ -20,7 +20,7 @@ export function PluginSpawnConsent({ spawn, allow, busy, onAllow }: {
 }): ReactElement {
   const quota = t('pluginsPage.spawn.quota', { max: spawn.max, minutes: spawnWindowMinutes(spawn) });
   return (
-    <div className="space-y-1 text-[12px] leading-relaxed" data-testid="spawn-consent" data-spawn-state={spawn.state}>
+    <div className="space-y-1 text-[13px] leading-relaxed" data-testid="spawn-consent" data-spawn-state={spawn.state}>
       <p className="m-0 font-medium">{t('pluginsPage.spawn.title')}</p>
       <p className="m-0 text-muted-foreground">{`${t('pluginsPage.spawn.lead')} ${quota}`}</p>
       {spawn.state === 'none'

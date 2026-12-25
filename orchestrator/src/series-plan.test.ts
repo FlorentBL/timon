@@ -243,9 +243,12 @@ test('form: a control character in a group name is refused', () => {
   assert.equal(validateSeriesPlanForm({ ...form, volets: [{ title: 'a', group: 'très simple' }] }), null);
 });
 
-test('form: too many distinct groups refused', () => {
+test('form: as many groups as parts, twelve of them, are accepted', () => {
+  // A group is a bloc of the planner: twelve single-part blocs make a plan.
+  const twelve = Array.from({ length: MAX_GROUPS }, (_, i) => ({ title: `v${i}`, group: `g${i}` }));
+  assert.equal(validateSeriesPlanForm({ ...form, volets: twelve }), null);
   const many = Array.from({ length: MAX_GROUPS + 1 }, (_, i) => ({ title: `v${i}`, group: `g${i}` }));
-  assert.match(String(validateSeriesPlanForm({ ...form, volets: many })), new RegExp(`maximum ${MAX_GROUPS}`));
+  assert.match(String(validateSeriesPlanForm({ ...form, volets: many })), /maximum 12/);
   // The same name repeated only counts once.
   const repeated = Array.from({ length: 10 }, (_, i) => ({ title: `v${i}`, group: `g${i % MAX_GROUPS}` }));
   assert.equal(validateSeriesPlanForm({ ...form, volets: repeated }), null);
@@ -265,8 +268,11 @@ test('answer: orchestrator and mission are not set per group', () => {
   assert.match(String(validateSeriesPlanAnswer(orch, groups)), /`orchestrator` is not set per group/);
   const mission = { mode: 'sequential-new-mission', roles: {}, groups: { simple: { mission: { model: 'opus' } } } };
   assert.match(String(validateSeriesPlanAnswer(mission, groups)), /`mission` is not set per group/);
-  const unknown = { mode: 'kanban-full', roles: {}, groups: { simple: { chore: { model: 'opus' } } } };
-  assert.match(String(validateSeriesPlanAnswer(unknown, groups)), /unknown role: chore/);
+  const unknown = { mode: 'kanban-full', roles: {}, groups: { simple: { deploy: { model: 'opus' } } } };
+  assert.match(String(validateSeriesPlanAnswer(unknown, groups)), /unknown role: deploy/);
+  // A task type is a role, set only where a step of a pipeline runs on it.
+  const chore = { mode: 'kanban-full', roles: {}, groups: { simple: { chore: { model: 'opus' } } } };
+  assert.match(String(validateSeriesPlanAnswer(chore, groups)), /role `chore` is outside mode `kanban-full`/);
 });
 
 test('answer: a group role outside the mode is refused', () => {

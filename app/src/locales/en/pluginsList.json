@@ -1,0 +1,27 @@
+{
+  "pluginsList": {
+    "all": "All plugins",
+    "results": "{count, plural, one {# result} other {# results}} for “{query}”",
+    "within": "In {category}.",
+    "everywhere": "Search everywhere",
+    "matches": "Matches “{words}”",
+    "publisher": "Plugins by {publisher}",
+    "published": "{count, plural, one {# published plugin} other {# published plugins}}",
+    "notInstalled": "Not installed",
+    "anyTrust": "All publishers",
+    "sort": {
+      "relevance": "Relevance",
+      "installs": "Most installed",
+      "name": "Name A to Z"
+    },
+    "ask": {
+      "nobody": "Nobody has done it yet",
+      "none": "No plugin found",
+      "text": "Describe it to an agent: it writes the plugin, you try it here, and you can publish it.",
+      "action": "Ask an agent for it",
+      "draft": "I looked for a Timon plugin for “{wanted}” and found none. I would like you to write it: start by asking me what it should do, before you build anything.",
+      "draftAny": "I would like a Timon plugin that does not exist yet. Start by asking me what it should do, before you build anything.",
+      "noAgent": "No main agent to ask: choose one in Chat first."
+    }
+  }
+}

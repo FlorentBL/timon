@@ -11,7 +11,7 @@ Bring the agents you already have elsewhere into Timon: from **Grok Bot**, **Her
 - **Settings › Agent import**.
 - During the first-run setup, at the agent step: **I already have agents elsewhere: import them**.
 
-The import is a plugin that ships with Timon, on by default. If you do not see it, check that **Agent import** is on in **Plugins**.
+The import is a plugin that ships with Timon, on by default. If you do not see it, check that **Agent import** is on in **Marketplace**.
 
 ## Choose a source
 
@@ -145,23 +145,23 @@ What your account may not write (skills, MCP servers, routines) is left out as w
 
 ## Add a team
 
-A team pack is a plugin that brings a whole team of agents. The **+** menu of the **Agents** page has two entries for it: **Install a team pack (.zip)** opens **Plugins** with the **Team** filter, where **Install** takes the file; **Teams already installed** lists the team packs turned on, and opens the assistant for the one you pick. Before you install a pack, its sheet names each agent's skills, MCP servers and routines, the project roles it fills and the pipelines it ships.
+A team pack is a plugin that brings a whole team of agents. The **+** menu of the **Agents** page has two entries for it: **Install a team pack (.zip)** opens **Marketplace** with the **Team** filter, where **Install** takes the file; **Teams already installed** lists the team packs turned on, and opens the assistant for the one you pick. Before you install a pack, its sheet names each agent's skills, MCP servers and routines, the project roles it fills and the pipelines it ships.
 
 When you turn a team pack on for the first time, its assistant opens on the **Agents** page, in three steps:
 
 1. **Where**: an existing project, a new project (its name, and a folder that already exists on this machine if you want one), or a workspace you name. The agents' names get the pack's prefix, so two installations of the same pack never collide. When the pack names project roles (who codes, who reviews…), a new project gets them while **Set the project's roles from the pack** stays ticked; an existing project or a workspace gets none, and the assistant says so.
 2. **Agents**: rename each agent, change its role (the pack proposes one), leave an agent or one of its parts out. One box brings or leaves every agent's memories; it starts as **Settings › Agent import › Import memories by default** says. MCP servers and routines are created **switched off**. A `{{…}}` the pack writes that Timon does not fill is named here and left as written.
-3. **Done**: how many agents were installed, the roles set, the pipelines created (they are yours, on your Pipelines page; they run only when you run them, **Open** shows each one), and what is left to do: the secrets to add to the vault, the MCP servers and routines to turn on in each agent once you have read them. **Show the team** opens the Agents page on the team's project.
+3. **Done**: how many agents were installed, the roles set, the pipelines created (legacy templates, which [Kanban pipelines](kanban.md#custom-pipelines) replace: they are yours, on your **Pipelines (legacy)** page; they run only when you run them, **Open** shows each one), and what is left to do: the secrets to add to the vault, the MCP servers and routines to turn on in each agent once you have read them. **Show the team** opens the Agents page on the team's project.
 
 Turning the pack on again installs nothing and opens nothing. An unsigned pack that holds only its team loads without developer mode, under an **Unsigned** badge; one that also brings code (a page, for instance) loads only in [developer mode](plugins-gallery.md#developer-mode-load-unsigned-plugins), and until then its assistant cannot open. To write a pack of your own, see [Team pack](../plugins/team.md).
 
 ### Install it in another project
 
-Pick the pack in **Teams already installed** (the assistant says the team is already there and offers **Install in another project**), or use **Install in another project** in the pack's details on the **Plugins** page. Each installation gets its own number and its own name prefix (`team-writing`, `team-writing-2`…), so its agents never meet another installation's. The pack's details list every project it is installed in, with its pipelines and **Show** to open the team there. An agent made by a pack says, on its card, **From** the pack and its version.
+Pick the pack in **Teams already installed** (the assistant says the team is already there and offers **Install in another project**), or use **Install in another project** on the **Settings** tab of the pack's page in **Marketplace**. Each installation gets its own number and its own name prefix (`team-writing`, `team-writing-2`…), so its agents never meet another installation's. The same tab lists every project it is installed in, with its pipelines and **Show** to open the team there. An agent made by a pack says, on its card, **From** the pack and its version.
 
 ### Update a team
 
-Updating the pack in **Plugins** changes no agent: what is installed stays as it is until you apply the new version yourself. From a terminal, `timon team install` with the installation's number shows the preview again, each agent marked **create**, **update** or **skip**, and asks before writing anything:
+Updating the pack in **Marketplace** changes no agent: what is installed stays as it is until you apply the new version yourself. From a terminal, `timon team install` with the installation's number shows the preview again, each agent marked **create**, **update** or **skip**, and asks before writing anything:
 
 ```bash
 timon team list team-writing
@@ -172,7 +172,7 @@ An agent you changed by hand since the installation is skipped, as for any impor
 
 ### Remove a team
 
-In the pack's details on the **Plugins** page, **Remove…** next to an installation removes it. Its agents stay, with their memories and conversations, unless you tick **Also remove the agents created by this pack**: they then go to the agent trash, where you can restore them, and on a project the pack created, the roles they held are cleared. The installation's pipelines are deleted either way. Removing the plugin itself leaves the agents too. From a terminal: `timon team remove team-writing --installation 1`, with `--remove-agents` to move them to the trash.
+On the **Settings** tab of the pack's page in **Marketplace**, **Remove…** next to an installation removes it. Its agents stay, with their memories and conversations, unless you tick **Also remove the agents created by this pack**: they then go to the agent trash, where you can restore them, and on a project the pack created, the roles they held are cleared. The installation's pipelines are deleted either way. Removing the plugin itself leaves the agents too. From a terminal: `timon team remove team-writing --installation 1`, with `--remove-agents` to move them to the trash.
 
 ### From a terminal
 
