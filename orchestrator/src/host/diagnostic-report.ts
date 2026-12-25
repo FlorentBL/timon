@@ -22,6 +22,7 @@ import { redactText } from '../secrets/redact.js';
 import { createGenericHost } from './generic.js';
 import { builtinBinaries } from '../backends/builtin-declarations.js';
 import { packagedRuntime } from './bundled-node.js';
+import { readinessLines, readinessOf } from '../readiness.js';
 import { blockingFactsOf, blockingFindings, localBlockingFacts, resolveConfiguredBinary, type BlockingFacts, type Finding } from './blocking-facts.js';
 import { checkDaemonNode, nodelessBackends, nodelessBackendText, type NodelessBackend } from './launch-path.js';
 import { inspectListenPort, type ListenPortState } from './listen-port.js';
@@ -463,6 +464,9 @@ export function doctorSummary(report: DoctorJson): string[] {
     lines.push(`terminal  ${report.terminal.available ? 'available' : `UNAVAILABLE — ${String(report.terminal.reason ?? '')}`}`);
   }
   if (Array.isArray(report.blockers)) for (const blocker of report.blockers) lines.push(`BLOCKING  ${String(blocker)}`);
+  // The doctor's own verdicts, never recomputed here (GH #126).
+  const readiness = readinessOf(report);
+  if (readiness) lines.push(...readinessLines(readiness));
   return lines;
 }
 

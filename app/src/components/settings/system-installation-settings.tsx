@@ -4,6 +4,7 @@ import { useCallback, useEffect, useState, type ReactElement, type ReactNode } f
 import { AlertTriangle, ClipboardCopy, Download, FileText, FolderOpen, Info, Wrench } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { CommandToRun } from '@/components/command-to-run';
+import { MachineReadiness } from '@/components/settings/machine-readiness';
 import { desktopBridge } from '@/lib/desktop';
 import { t } from '@/lib/i18n';
 import {
@@ -53,6 +54,8 @@ export function SystemInstallationSettings(): ReactElement {
       <p className="max-w-[65ch] text-[13px] leading-snug text-muted-foreground">{t('systemSettings.description')}</p>
 
       <SupportGroup desktopVersion={desktopVersion} />
+
+      <MachineReadiness />
 
       <Group title={t('systemSettings.versionTitle')}>
         <Fact label={t('systemSettings.daemonVersion')}>{info.version}</Fact>

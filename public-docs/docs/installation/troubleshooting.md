@@ -27,6 +27,12 @@ sidebar_position: 10
 | Quota state unavailable | Whether the backend has a working usage probe | Treat unknown as unknown, not as zero usage |
 | Anything else, or you need help | The diagnostic report | **Copy diagnostic** and paste it in your support request; see below |
 
+## What works on this machine
+
+`timon doctor` and the diagnostic report list what this machine can do, in three groups: **Works**, **Works with limits** and **Not available**. It is worked out once, so both say the same thing. Each line that is not fully working gives its reason and, when there is one, what to do: either the exact command to run yourself, or the statement that nothing on this machine changes it. Timon never runs `sudo` for you and installs nothing from this list.
+
+The list covers only what the machine decides. A module you switched off, or one your licence leaves out, is shown on the Plugins page, not here.
+
 ## Diagnostic report and logs
 
 When something goes wrong, send the **diagnostic report** with your support request rather than describing your setup: it holds what support asks for first.
