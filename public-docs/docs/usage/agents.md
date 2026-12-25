@@ -496,6 +496,13 @@ These CLIs ask nothing during a turn, so they never show a permission card: the 
 
 In every mode but `bypassPermissions`, a few commands stay forbidden (`sudo`, restarting the Timon service…); Copilot and Grok block none in Bypass. [Mission isolation](mission-isolation.md) keeps writes inside the project wherever it applies (Linux with Landlock, macOS). Where missions are not fenced (Windows, or isolation turned **Off**), the CLI's own options are the only limit: Codex keeps its own sandbox to the project (on Windows that sandbox refuses `git commit` outside `bypassPermissions`), Copilot its path check and, in `auto`, its safety review, but Grok in `default` or `acceptEdits` writes wherever your account can, with only the forbidden commands refused. On such a computer, keep Grok agents you do not trust in `plan`.
 
+**Deleting with `rm -f` on Codex.** Codex treats any forced `rm` (`rm -f`, `rm -rf`) as dangerous and would ask for an approval that no mission can give. Where [mission isolation](mission-isolation.md) applies, Timon lets these commands run in `default`, `acceptEdits` and `dontAsk`: the fence keeps what they delete to the folders the mission may write to, and `rm -rf /` or `rm -rf ~` stay forbidden. Codex still refuses them, and the agent has to delete without `-f` (`rm file`, `rm -r folder`):
+
+- in `bypassPermissions`;
+- in `default` and `acceptEdits` where missions are not fenced (Windows, or isolation turned **Off**), because a command Codex is told to allow also leaves its sandbox;
+- when the command is part of a shell script, such as a `for` loop;
+- for an agent whose disallowed tools include `rm` or the whole shell.
+
 Grok has no judge Timon can use, so **Auto** is not offered for it, and a Grok agent set to Auto runs in **Accept edits**. Grok's own **Auto-review** mode is not usable in a mission: it is switched off unless you enable it in Grok's settings, it makes each reviewed action wait several seconds, and when it wants to ask you about an action, it stops the whole turn instead of refusing that one action.
 
 #### Codex Auto-review
