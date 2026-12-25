@@ -366,6 +366,19 @@ const rmRulesOf = (spec: { env?: Record<string, string> }): string | null => {
   return existsSync(file) ? readFileSync(file, 'utf8') : null;
 };
 
+/** How execpolicy reads these rules: a pattern is a prefix of words, and a refusal wins over an allow. */
+const rmDecisions = (rules: string) => {
+  const parsed = rules.split('\n').filter(Boolean).map((line) => {
+    const [, pattern, decision] = /^prefix_rule\(pattern = (.+), decision = "(\w+)"\)$/.exec(line)!;
+    return { pattern: JSON.parse(pattern!) as Array<string | string[]>, decision: decision! };
+  });
+  return (command: string): string | undefined => {
+    const words = command.split(' ');
+    const matched = parsed.filter(({ pattern }) => pattern.every((part, i) => i < words.length && [part].flat().includes(words[i]!)));
+    return (matched.find((rule) => rule.decision === 'forbidden') ?? matched[0])?.decision;
+  };
+};
+
 test('`rm -f` is allowed only under the fence, in the modes that write the project (#659)', async () => {
   const modes: Array<[string | undefined, boolean]> = [
     ['default', true], ['acceptEdits', true], ['dontAsk', true],
@@ -399,9 +412,17 @@ test('an agent that refuses `rm` keeps its refusal, and the product\'s refused `
   }
   const spec = await provider.launch(opts({ cfg: { cwd: REPO, permission_mode: 'acceptEdits', disallowed_tools: ['Bash(git push:*)', 'WebSearch'] } }), PROFILE);
   spec.onFence!(true);
-  const rules = rmRulesOf(spec)!;
-  assert.match(rules, /prefix_rule\(pattern = \["rm",\["-rf","-fr","-Rf","-fR"\],\["\/","~"\]\], decision = "forbidden"\)/);
-  assert.match(rules, /\["-r","-R","--recursive"\],\["-f","--force"\],\["\/","~"\]/);
+  const decide = rmDecisions(rmRulesOf(spec)!);
+  // Only words are compared here: nothing runs.
+  for (const command of [
+    'rm -rf /', 'rm -rf ~', 'rm -rf /*', 'rm -rf -- /', 'rm -rfv /', 'rm -vRf ~/', 'rm -r -f /', 'rm --force --recursive ~/*',
+    'rm -rf --no-preserve-root /', 'rm -r -f -v -- /', 'rm -fr ~*',
+  ]) assert.equal(decide(command), 'forbidden', command);
+  for (const command of ['rm -f file', 'rm -rf dir', 'rm -rf -- dir', 'rm -rfv build /tmp/x', 'rm -rf ~/project/dist', 'rm file']) {
+    assert.equal(decide(command), 'allow', command);
+  }
+  // Known limit of a prefix rule: the fence alone holds these.
+  for (const command of ['rm -rf x /', 'rm -rfd /']) assert.equal(decide(command), 'allow', command);
 });
 
 test('codex declares every mode, Auto included: an unset mode resolves as auto, a typo as plan', () => {
