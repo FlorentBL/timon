@@ -22,12 +22,15 @@ import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
 import { DropdownMenuItem } from '@/components/ui/dropdown-menu';
 import { Input } from '@/components/ui/input';
+import { Switch } from '@/components/ui/switch';
+import { ManagedOutsideNote } from '@/components/provider-page/managed-outside-note';
 import { CommandToRun } from '@/components/command-to-run';
 import { reportDirectoryPick, useDirectoryPicker } from '@/components/directory-browser';
 import { InstallConsole } from '@/components/provider-cli/provider-cli-cards';
 import { ProviderSection, ProviderSettingRow } from '@/components/provider-page/provider-section';
 import { useProviderPage } from '@/components/provider-page/provider-page-context';
 import { TonePill } from '@/components/provider-page/provider-status-pill';
+import { setExternallyManaged } from '@/lib/externally-managed';
 import { pinBinary, pinPathExample, recheckBinaries, unpinBinary } from '@/lib/backend-binaries';
 import { desktopBridge } from '@/lib/desktop';
 import { nativePickerReachesDaemon } from '@/lib/directory-pick';
@@ -105,8 +108,12 @@ export function ProgramSection(): ReactElement | null {
             busy={busy}
             onReview={() => void review()}
             onRecheck={() => void recheck()}
+            managedOutside={provider.externallyManaged === true}
           />
         ))}
+        {typeof provider.externallyManaged === 'boolean'
+          ? <ManagedOutsideRow ids={provider.backends.map((backend) => backend.id)} managed={provider.externallyManaged} refresh={page.refresh} />
+          : null}
       </ProviderSection>
       <ProviderAuthorizeDialog provider={reviewing} onClose={() => setReviewing(null)} onAuthorized={page.refresh} />
     </>
@@ -127,7 +134,36 @@ export function programStatus(program: ProviderProgramView, state: ProgramState,
   return { tone: 'action', text: stateLabel(program, state) };
 }
 
-function Program({ program, titled, plugin, authorization, busy, onReview, onRecheck }: {
+/**
+ * The switch for a CLI someone else installs and signs in (another system
+ * account behind a launcher). The daemon refuses what it turns off; the page
+ * only stops offering it.
+ */
+function ManagedOutsideRow({ ids, managed, refresh }: { ids: readonly string[]; managed: boolean; refresh: () => Promise<void> }): ReactElement {
+  const [busy, setBusy] = useState(false);
+  const apply = async (externallyManaged: boolean): Promise<void> => {
+    setBusy(true);
+    try {
+      for (const id of ids) await setExternallyManaged(id, externallyManaged);
+    } catch (err) {
+      toast.error((err as Error).message);
+    } finally {
+      await refresh();
+      setBusy(false);
+    }
+  };
+  return (
+    <ProviderSettingRow
+      data-managed-outside-switch={String(managed)}
+      title={t('providerPage.managedOutside.title')}
+      status={t('providerPage.managedOutside.description')}
+      action={<Switch checked={managed} disabled={busy} aria-label={t('providerPage.managedOutside.title')}
+        onCheckedChange={(next) => void apply(next)} />}
+    />
+  );
+}
+
+function Program({ program, titled, plugin, authorization, busy, onReview, onRecheck, managedOutside }: {
   program: ProviderProgramView;
   /** Several programs on the page: each row says whose it is. */
   titled: boolean;
@@ -137,6 +173,7 @@ function Program({ program, titled, plugin, authorization, busy, onReview, onRec
   busy: boolean;
   onReview: () => void;
   onRecheck: () => void;
+  managedOutside: boolean;
 }): ReactElement {
   const page = useProviderPage();
   const refresh = page?.refresh;
@@ -168,6 +205,8 @@ function Program({ program, titled, plugin, authorization, busy, onReview, onRec
       <ShieldAlert className="size-3.5" aria-hidden />
       {t('providerPage.program.authorization.review')}
     </Button>
+  ) : managedOutside ? (
+    <ManagedOutsideNote />
   ) : canUpdate ? (
     <Button type="button" size="sm" variant="outline" className="h-8 gap-1.5" disabled={running} onClick={() => void start()}>
       {running ? <Loader2 className="size-3.5 animate-spin" aria-hidden /> : <ArrowUpCircle className="size-3.5" aria-hidden />}

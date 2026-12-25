@@ -37,13 +37,13 @@ import { join } from 'node:path';
 import { dbApi } from '../db.js';
 import { getHost } from '../host/index.js';
 import { killProcessTree } from '../host/kill-tree.js';
-import { chooseLaunchNode, nodeInterpreter, withLaunchPath } from '../host/launch-path.js';
 import { LAUNCHD_SYSTEM_KIND } from '../host/service-install.js';
 import { ensurePrivateDir } from '../host/private-dir.js';
-import { systemEnv } from '../secrets/env.js';
 import { clearBackendCooldown } from '../backend-fallback.js';
 import { resetBreaker } from '../backend-breaker.js';
 import { beginAccountSignIn } from './account-signin.js';
+import { cliLaunch, cliProbeEnv, type CliLaunch } from './cli-launch.js';
+import { externallyManaged } from './externally-managed.js';
 import {
   BackendAccountIdentityTakenError, LOGIN_STAGING_DIR, accountInstance, accountLoginStagingDir,
   ensureAccountConfigDir, findBackendAccountByIdentity, getBackendAccount, setBackendAccountIdentity,
@@ -89,7 +89,7 @@ export type LoginInitiator = { userId: string; binding: string };
 export type Identity = { key: string; label: string };
 
 export class LoginFlowError extends Error {
-  constructor(readonly code: 'unsupported' | 'not_waiting' | 'bad_code', message: string) {
+  constructor(readonly code: 'unsupported' | 'not_waiting' | 'bad_code' | 'managed_externally', message: string) {
     super(message);
     this.name = 'LoginFlowError';
   }
@@ -106,7 +106,7 @@ type LoginDriver = {
    *  only the provider's page. */
   promptKind: LoginPrompt['kind'];
   /** The CLI's process for a flow that signs `dir` in (`loginLaunch`). */
-  launch(expected: string | null, dir: string): LoginLaunch;
+  launch(expected: string | null, dir: string): CliLaunch;
   /** The prompt, once the CLI printed enough of it. */
   parse(output: string): LoginPrompt | null;
   identity(dir: string): Promise<Identity | null>;
@@ -230,51 +230,11 @@ export function setLoginOptions(next: Partial<LoginOptions>): void {
 
 const flows = new Map<string, Flow>();
 
-/**
- * The environment of a login: the system whitelist, nothing of the daemon's
- * secrets. The graphical session is left out so the CLI does not open a
- * browser on the daemon's desktop (Linux; to check on Mac and Windows).
- */
-function baseEnv(): Record<string, string> {
-  const env: Record<string, string> = {};
-  for (const [key, value] of Object.entries(systemEnv(process.env, { platform: options.platform }))) {
-    if (value === undefined || key === 'DISPLAY' || key === 'WAYLAND_DISPLAY') continue;
-    env[key] = value;
-  }
-  return env;
-}
+/** The environment of a login (`cliProbeEnv`). */
+const baseEnv = (): Record<string, string> => cliProbeEnv(options.platform);
 
-/**
- * A login's CLI as it starts: the program, its arguments and its environment.
- * `interpreted`: `file` is the chosen `node`, the CLI's script its first argument.
- */
-type LoginLaunch = { file: string; args: string[]; env: Record<string, string>; interpreted: boolean };
-
-/**
- * How a login starts `cmd`, as a mission starts its CLI (#1211). The PATH gets
- * what a Node CLI needs (`host/launch-path.ts`): an npm `codex` found under nvm
- * or `%APPDATA%\npm` runs `env node`, which the service's PATH does not hold
- * (TODO #486). And such a CLI is started with the `node` the host chose
- * (`nodeInterpreter`), never through its `#!/usr/bin/env node` line: the login
- * runs outside the fence, so the first `node` of a PATH entry must not decide
- * what runs there. Windows, a native CLI, or no chosen `node` keep `cmd` as is.
- */
-function loginLaunch(cmd: string, args: readonly string[], env: Record<string, string>): LoginLaunch {
-  const binary = options.resolveBin(cmd);
-  const node = chooseLaunchNode({
-    platform: options.platform,
-    findNode: () => options.resolveBin('node'),
-    // Only Electron's binary is no `node`: a daemon run from sources IS on the right one.
-    selfExecutable: process.versions.electron ? process.execPath : undefined,
-  });
-  const next = withLaunchPath(env, { platform: options.platform, binary, node });
-  const launchEnv: Record<string, string> = {};
-  for (const [key, value] of Object.entries(next)) if (value !== undefined) launchEnv[key] = value;
-  const interpreter = binary ? nodeInterpreter(binary, node, options.platform) : null;
-  return interpreter && binary
-    ? { file: interpreter.file, args: [...interpreter.args, binary, ...args], env: launchEnv, interpreted: true }
-    : { file: cmd, args: [...args], env: launchEnv, interpreted: false };
-}
+/** A login starts its CLI as a mission does (`cliLaunch`). */
+const loginLaunch = (cmd: string, args: readonly string[], env: Record<string, string>): CliLaunch => cliLaunch(cmd, args, env, options);
 
 /**
  * A login driver a PROVIDER declared (S7), played by the daemon: the provider describes
@@ -519,7 +479,13 @@ function hostTarget(backend: string): LoginTarget {
  * Starts signing `account` in. A flow already running on the account is
  * cancelled first: one CLI login per account at a time.
  */
+/** Refused here, whoever calls: a CLI managed outside Timon is not signed in by Timon. */
+function assertSignsIn(backend: string): void {
+  if (externallyManaged(backend)) throw new LoginFlowError('managed_externally', 'this CLI is managed outside Timon: sign it in where it runs');
+}
+
 export function startAccountLogin(account: BackendAccountRow, initiator: LoginInitiator): LoginView {
+  assertSignsIn(account.backend);
   return startLogin(accountTarget(account), initiator);
 }
 
@@ -694,6 +660,7 @@ function hostKey(backend: string): string {
 
 /** Starts signing the host's `backend` in from the browser, into Timon's folder. */
 export function startHostLogin(backend: string, initiator: LoginInitiator): LoginView {
+  assertSignsIn(backend);
   const host = hostDeclaration(backend);
   if (!host) throw new LoginFlowError('unsupported', `backend ${backend} cannot keep the host's sign-in`);
   if (hostTokenOnly(backend, host)) {
@@ -811,7 +778,7 @@ function finishToken(flow: TokenFlow, state: 'connected' | 'failed', failure: Lo
  * What a pseudo-terminal runs: `loginLaunch`, with a Windows npm shim (a batch
  * file, which only `cmd.exe` runs) handed to `cmd.exe`.
  */
-function ptyCommand(cmd: string, args: string[], env: Record<string, string>): LoginLaunch {
+function ptyCommand(cmd: string, args: string[], env: Record<string, string>): CliLaunch {
   const launch = loginLaunch(cmd, args, env);
   if (launch.interpreted) return launch;
   const path = options.resolveBin(cmd) ?? cmd;
@@ -844,6 +811,7 @@ function tokenSeen(flow: TokenFlow, screen: string): boolean {
  * token with no code typed: it is read all the same, before or after the prompt.
  */
 export function startHostToken(backend: string, initiator: LoginInitiator): LoginView {
+  assertSignsIn(backend);
   const driver = hostDeclaration(backend)?.token;
   const entry = activeProfiles().find((candidate) => candidate.profile.id === backend && !candidate.account);
   if (!driver || !entry || isRemoteDialect(entry.dialect)) throw new LoginFlowError('unsupported', `backend ${backend} mints no long-lived token`);

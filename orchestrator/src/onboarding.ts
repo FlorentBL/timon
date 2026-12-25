@@ -35,6 +35,7 @@ import { BUILTIN_DECLARATIONS, signInLine, type SignInEnv } from './backends/bui
 import { cliVersionInfo, type CliVersionInfo } from './provider-cli-versions.js';
 import { authStatusNow, installedProfiles } from './backends/registry.js';
 import { refreshProviderSignIn } from './backends/sign-in-state.js';
+import { externallyManaged } from './backends/externally-managed.js';
 import { BINARY_NAMES, mainAgentAuthEnv, systemdPresent, whichBin } from './doctor.js';
 import { getHost } from './host/index.js';
 import {
@@ -234,6 +235,8 @@ export type SetupBackend = {
   seedsMainAgent: boolean;
   /** The host's own sign-in, when Timon can keep it: signed in from the browser, a long-lived token. */
   host: HostSignInView | null;
+  /** Managed outside Timon (`backends/externally-managed.ts`): nothing to install, update or sign in here. */
+  externallyManaged: boolean;
 } & CliVersionInfo;
 
 type ProviderCli = {
@@ -306,7 +309,8 @@ export function setupBackends(
     const version = versions(name, path);
     const bundled = path ? desktopBundled(name, path, platform) : false;
     // A generation the provider does not support: its installer would replace it, so none is offered.
-    const found = cli.installer && !version.unsupportedVersion ? backendInstallPlan(name, platform, bundled ? null : path) : null;
+    const managed = externallyManaged(cli.provider);
+    const found = !managed && cli.installer && !version.unsupportedVersion ? backendInstallPlan(name, platform, bundled ? null : path) : null;
     // A newer copy the daemon does not run: the vendor's installer has put its copy there, and running
     // it again would change nothing missions run (#263). npm, which updates the resolved copy in
     // place, stays offered; the card says where each copy is instead.
@@ -321,12 +325,15 @@ export function setupBackends(
       signedIn: path ? signedIn(cli.provider) : null,
       installable: plan !== null,
       installCommand: plan?.display ?? null,
-      installDocs: cli.installDocs ?? null,
+      installDocs: managed ? null : cli.installDocs ?? null,
       signInCommand: signInLine([invocation(programPath, program, platform), ...rest].join(' '), cli.signInEnv, platform),
       signInThen: cli.signInThen ?? null,
       seedsMainAgent: cli.seedsMainAgent,
       host: path ? hostSignInView(cli.provider) : null,
       ...version,
+      externallyManaged: managed,
+      // Which copy a launcher ends on is not the daemon's to tell: a second one here is no news.
+      ...(managed ? { otherCopy: null } : {}),
     };
   });
 }

@@ -34,6 +34,7 @@ import type { ProviderCliSignInOutcome } from '@/components/provider-cli/provide
 import { ProviderSection, ProviderSettingRow } from '@/components/provider-page/provider-section';
 import { useProviderPage } from '@/components/provider-page/provider-page-context';
 import { TonePill } from '@/components/provider-page/provider-status-pill';
+import { ManagedOutsideNote } from '@/components/provider-page/managed-outside-note';
 import { BackendAccountsList } from '@/components/settings/backend-accounts-settings';
 import { fetchProviderClis } from '@/lib/provider-clis';
 import { forgetHostSignIn, type HostFlowKind } from '@/lib/host-sign-in';
@@ -42,9 +43,9 @@ import type { ProviderOverview, StatusTone } from '@/lib/provider-overview';
 import { t } from '@/lib/i18n';
 
 /** Whether the section has anything to show for this provider. */
-export function hasConnection(provider: Pick<ProviderOverview, 'connection'>): boolean {
+export function hasConnection(provider: Pick<ProviderOverview, 'connection' | 'externallyManaged'>): boolean {
   const { connection } = provider;
-  return connection.signInCommand !== null || connection.signedIn !== null || connection.acceptsAccounts;
+  return provider.externallyManaged === true || connection.signInCommand !== null || connection.signedIn !== null || connection.acceptsAccounts;
 }
 
 /**
@@ -71,19 +72,25 @@ export function ConnectionSection(): ReactElement | null {
   const { connection } = provider;
   return (
     <ProviderSection title={t('providerPage.connection.title')}>
-      {connection.signInCommand !== null || connection.signedIn !== null
-        ? <ComputerRow connection={connection} name={provider.name} refresh={page.refresh} />
+      {provider.externallyManaged === true || connection.signInCommand !== null || connection.signedIn !== null
+        ? <ComputerRow connection={connection} name={provider.name} refresh={page.refresh} managedOutside={provider.externallyManaged === true} />
         : null}
       {connection.acceptsAccounts ? (
         <div className="flex flex-col gap-0.5" data-connection="accounts">
-          <BackendAccountsList backends={provider.backends.map((backend) => backend.id)} onChanged={() => void page.refresh()} />
+          <BackendAccountsList backends={provider.backends.map((backend) => backend.id)} onChanged={() => void page.refresh()}
+            managedOutside={provider.externallyManaged === true} />
         </div>
       ) : null}
     </ProviderSection>
   );
 }
 
-function ComputerRow({ connection, name, refresh }: { connection: ProviderOverview['connection']; name: string; refresh: () => Promise<void> }): ReactElement {
+function ComputerRow({ connection, name, refresh, managedOutside }: {
+  connection: ProviderOverview['connection'];
+  name: string;
+  refresh: () => Promise<void>;
+  managedOutside: boolean;
+}): ReactElement {
   const [checking, setChecking] = useState(false);
   const [dialog, setDialog] = useState<HostFlowKind | null>(null);
   const host = connection.host ?? null;
@@ -94,7 +101,8 @@ function ComputerRow({ connection, name, refresh }: { connection: ProviderOvervi
   const command = tokenOnly ? null : connection.signInCommand;
   /** Unfolded after "Connect": what happened to the command, and the command itself. */
   const [steps, setSteps] = useState<ProviderCliSignInOutcome | 'shown' | null>(null);
-  const state = computerState(connection);
+  // Managed outside Timon, a state the CLI did not give is said as such.
+  const state = computerState(connection) ?? (managedOutside ? { tone: 'off' as const, key: 'providerStatus.unknown' } : null);
   const usesAccounts = state?.key === 'providerPage.connection.usesAccounts';
 
   // Asking the CLIs again refreshes the daemon's sign-in verdicts; the page then reads them.
@@ -129,7 +137,7 @@ function ComputerRow({ connection, name, refresh }: { connection: ProviderOvervi
     }
   };
 
-  const offerConnect = !tokenOnly && (command !== null || inApp) && connection.signedIn !== true && !host?.kept;
+  const offerConnect = !managedOutside && !tokenOnly && (command !== null || inApp) && connection.signedIn !== true && !host?.kept;
   const offerToken = tokenOnly && host?.token?.stored !== true;
   return (
     <ProviderSettingRow
@@ -137,7 +145,7 @@ function ComputerRow({ connection, name, refresh }: { connection: ProviderOvervi
       data-signed-in={connection.signedIn === null ? undefined : String(connection.signedIn)}
       title={t('providerPage.connection.computer')}
       status={state ? <TonePill tone={state.tone} className="flex">{t(state.key, { identity: host?.identity ?? '' })}</TonePill> : null}
-      action={offerToken ? (
+      action={managedOutside ? <ManagedOutsideNote /> : offerToken ? (
         <Button type="button" size="sm" className="h-8 gap-1.5" onClick={() => setDialog('token')} data-host-sign-in-offer="token">
           <KeyRound aria-hidden className="size-3.5" />
           {t('hostSignIn.token.createAction')}

@@ -914,6 +914,7 @@
     "standalone_logo_busy": "Des logos sont déjà en cours de dessin : attendez-les avant d'en redemander.",
     "standalone_logo_unusable": "L'agent n'a dessiné aucun logo utilisable. Réessayez, ou décrivez l'app autrement.",
     "standalone_logo_unavailable": "Aucun agent ne peut dessiner de logo sur ce Timon : configurez d'abord un fournisseur.",
-    "standalone_logo_failed": "L'agent n'a pas pu dessiner de logo. Réessayez dans un instant."
+    "standalone_logo_failed": "L'agent n'a pas pu dessiner de logo. Réessayez dans un instant.",
+    "managed_externally": "Ce CLI est géré en dehors de Timon : mettez-le à jour ou connectez-le là où il s'exécute."
   }
 }

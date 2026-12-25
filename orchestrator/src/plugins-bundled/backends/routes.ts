@@ -7,6 +7,7 @@
  */
 import type { Router } from 'express';
 import { unlistedReasoningLevels } from '../../backends/catalog.js';
+import { externallyManaged } from '../../backends/externally-managed.js';
 import { catalogFor } from './account-routes.js';
 
 export function registerRoutes(app: Router): void {
@@ -15,9 +16,14 @@ export function registerRoutes(app: Router): void {
     const catalog = catalogFor(req);
     // For the selectors of the web client, which resolve a versioned slug's
     // family themselves.
+    // `externallyManaged` is for the screens too: what they say when such a CLI is signed out.
     const backends = catalog.backends.map((entry) => {
       const unlisted = unlistedReasoningLevels(entry);
-      return unlisted ? { ...entry, unlistedReasoningLevels: unlisted } : entry;
+      return {
+        ...entry,
+        ...(unlisted ? { unlistedReasoningLevels: unlisted } : {}),
+        ...(externallyManaged(entry.id) ? { externallyManaged: true } : {}),
+      };
     });
     res.json({ ...catalog, backends });
   });

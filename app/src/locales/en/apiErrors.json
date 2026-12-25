@@ -980,6 +980,7 @@
     "standalone_logo_busy": "Logos are already being drawn: wait for them before asking again.",
     "standalone_logo_unusable": "The agent drew no usable logo. Try again, or describe the app differently.",
     "standalone_logo_unavailable": "No agent can draw a logo on this Timon: set up a provider first.",
-    "standalone_logo_failed": "The agent could not draw a logo. Try again in a moment."
+    "standalone_logo_failed": "The agent could not draw a logo. Try again in a moment.",
+    "managed_externally": "This CLI is managed outside Timon: update or sign it in where it runs."
   }
 }

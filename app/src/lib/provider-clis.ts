@@ -23,6 +23,8 @@ export type ProviderCli = {
   /** The vendor gives an installer for this OS, which the daemon can run. */
   installable: boolean;
   installCommand: string | null;
+  /** Managed outside Timon: nothing to install, update or sign in here. */
+  externallyManaged?: boolean;
   /** The vendor's installation page, for a CLI the daemon cannot install here. */
   installDocs: string | null;
   signInCommand: string;
@@ -99,11 +101,12 @@ export function readyForSetupChat(backends: readonly ProviderCli[]): boolean {
  * daemon's own order (`provider-status.ts`): not downloaded, then signed in,
  * then known to be signed out; a CLI that cannot tell is available.
  */
-export function providerCliStatus(cli: Pick<ProviderCli, 'path' | 'signedIn' | 'host'>): ProviderStatus {
+export function providerCliStatus(cli: Pick<ProviderCli, 'path' | 'signedIn' | 'host' | 'externallyManaged'>): ProviderStatus {
   if (!cli.path) return 'not-installed';
   const signedIn = cliSignedIn(cli);
   if (signedIn === true) return 'connected';
-  return signedIn === false ? 'not-connected' : 'available';
+  if (signedIn === false) return 'not-connected';
+  return cli.externallyManaged ? 'unknown' : 'available';
 }
 
 /**
@@ -124,6 +127,7 @@ export function onboardingProvider(cli: ProviderCli): ProviderOverview {
     catalogAgent: null,
     enabled: true,
     isDefault: false,
+    externallyManaged: cli.externallyManaged ?? false,
     backends: [],
     modelCount: 0,
     connection: {

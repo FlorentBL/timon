@@ -23,6 +23,7 @@ import { rmSync } from 'node:fs';
 import { db } from '../db.js';
 import { accountConfigDir, backendAccountsChanged } from './accounts.js';
 import { ACCOUNT_ID_RE, splitBackendInstance } from './instance-id.js';
+import { externallyManaged } from './externally-managed.js';
 
 db.exec(`
 CREATE TABLE IF NOT EXISTS host_sign_ins (
@@ -58,6 +59,8 @@ export function hostSignInDir(backend: string): string {
 }
 
 export function getHostSignIn(backend: string): HostSignIn | undefined {
+  // Managed outside Timon: the CLI runs on its own sign-in. The row stays for the day the switch is off again.
+  if (externallyManaged(backend)) return undefined;
   const row = db.prepare(`SELECT * FROM host_sign_ins WHERE backend = ?`).get(backend) as Row | undefined;
   return row ? {
     backend: row.backend, identityKey: row.identity_key, identityLabel: row.identity_label,

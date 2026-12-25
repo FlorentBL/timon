@@ -6,6 +6,7 @@
  */
 import { hostSignInSupport, hostTokenStored } from './account-login.js';
 import { getHostSignIn } from './host-sign-in.js';
+import { externallyManaged } from './externally-managed.js';
 import { providerSignedIn } from './sign-in-state.js';
 
 /** What the screen shows of the host's sign-in. Who it is signed in as is the operator's to read. */
@@ -28,10 +29,11 @@ export type HostSignInView = {
   signedIn: boolean | null;
 };
 
-/** The view of `backend`, null when its provider does not let Timon keep the host's sign-in. */
+/** The view of `backend`, null when Timon cannot keep its host's sign-in, or it is managed outside Timon. */
 export function hostSignInView(backend: string): HostSignInView | null {
   const support = hostSignInSupport(backend);
-  if (!support) return null;
+  // Nothing of the host's sign-in is Timon's to offer for a CLI managed outside it.
+  if (!support || externallyManaged(backend)) return null;
   const kept = getHostSignIn(backend);
   const stored = support.token ? hostTokenStored(backend) : null;
   return {

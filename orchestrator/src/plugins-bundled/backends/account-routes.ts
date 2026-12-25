@@ -238,6 +238,7 @@ export function registerAccountRoutes(router: Router): void {
     try {
       res.status(202).json({ login: startAccountLogin(row, who.initiator) });
     } catch (error) {
+      if (error instanceof LoginFlowError && error.code === 'managed_externally') return void res.status(409).json(apiError('managed_externally', error.message));
       if (error instanceof LoginFlowError) return void res.status(400).json(apiError('signin_refused', error.message, { detail: error.message }));
       throw error;
     }

@@ -9,6 +9,8 @@
  * while: the check can miss a sign-in the CLI still finds (a keychain prompt refused).
  *
  * `null` = nobody can tell (the provider declares no check, or it has not answered yet).
+ * A provider managed outside Timon (`externally-managed.ts`) is asked through its CLI
+ * instead of its own check, and an unknown is then kept like any other answer.
  * Callers treat `null` as usable: an unknown is never a reason to refuse a backend.
  *
  * Reason (rc.8 tester, 20/10/2026): codex ran dry, the fallback picked claude, whose
@@ -16,6 +18,7 @@
  * ended on "Not logged in · Please run /login".
  */
 import { providerAuthStatus } from './registry.js';
+import { externalAuthStatus, externallyManaged } from './externally-managed.js';
 import { baseBackendId, isAccountInstanceId } from './instance-id.js';
 
 /** A check can be a synchronous `security` call on macOS: rare, and an explicit
@@ -28,7 +31,7 @@ const TURN_SIGNED_IN_MS = 30 * 60_000;
  *  after must not wait half an hour for the provider to come back. */
 const TURN_SIGNED_OUT_MS = 2 * 60_000;
 
-type Verdict = { signedIn: boolean; at: number; from: 'check' | 'turn' };
+type Verdict = { signedIn: boolean | null; at: number; from: 'check' | 'turn' };
 
 function lifetime(v: Verdict): number {
   if (v.from === 'check') return CHECK_TTL_MS;
@@ -98,14 +101,15 @@ export function refreshProviderSignIn(backend: string, explicit = false): Promis
   const request = (async () => {
     try {
       await undefined;
-      const status = await providerAuthStatus(key, definedEnv(env()));
-      if (!status) return null;
+      const managed = externallyManaged(key);
+      const status = await (managed ? externalAuthStatus : providerAuthStatus)(key, definedEnv(env()));
+      if (!status && !managed) return null;
       // A sign-in settled while this check ran: what it read predates it.
-      if ((epochs.get(key) ?? 0) !== epoch) return verdicts.get(key)?.signedIn ?? status.ok;
+      if ((epochs.get(key) ?? 0) !== epoch) return verdicts.get(key)?.signedIn ?? status?.ok ?? null;
       const current = verdicts.get(key);
       const turnStillRules = !explicit && current?.from === 'turn' && Date.now() - current.at < lifetime(current);
-      if (!turnStillRules) record(key, { signedIn: status.ok, at: Date.now(), from: 'check' });
-      return status.ok;
+      if (!turnStillRules) record(key, { signedIn: status?.ok ?? null, at: Date.now(), from: 'check' });
+      return status?.ok ?? null;
     } catch {
       return null;
     } finally {
@@ -152,6 +156,19 @@ export function noteProviderSignedInByPerson(backend: string | null | undefined)
   epochs.set(key, (epochs.get(key) ?? 0) + 1);
   inFlight.delete(key);
   record(key, { signedIn: true, at: Date.now(), from: 'turn' });
+}
+
+/**
+ * The source of the verdict changed (the provider is now, or no longer, managed
+ * outside Timon): what was known is dropped, a running check included, and the
+ * next reader asks again.
+ */
+export function forgetProviderSignIn(backend: string): void {
+  const key = keyOf(backend);
+  if (!key) return;
+  epochs.set(key, (epochs.get(key) ?? 0) + 1);
+  inFlight.delete(key);
+  verdicts.delete(key);
 }
 
 /** The CLI of `backend` refused to authenticate a turn. */

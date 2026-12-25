@@ -1019,7 +1019,8 @@
     "not-installed": "Non téléchargé",
     "needs-authorization": "En attente de votre autorisation",
     "blocked": "Bloqué",
-    "disabled": "Désactivé"
+    "disabled": "Désactivé",
+    "unknown": "État de connexion inconnu"
   },
   "providerPage": {
     "accountConnectors": {
@@ -1199,6 +1200,11 @@
       "off": "Désactivé. Activé, un agent Antigravity en Contourner les permissions tourne sans aucune approbation, sur votre compte Google, à vos risques. Timon n’est pas responsable d’une restriction ou d’un bannissement de ce compte.",
       "turnedOn": "Contourner les permissions approuve désormais tout dans Antigravity.",
       "turnedOff": "Antigravity redemande à Timon en Contourner les permissions."
+    },
+    "managedOutside": {
+      "note": "Géré en dehors de Timon",
+      "title": "Géré en dehors de Timon",
+      "description": "À activer quand ce CLI est installé et connecté ailleurs, par exemple sous un autre compte système. Timon demande au CLI s'il est connecté, et ne le met pas à jour ni ne le connecte."
     }
   },
   "providerList": {

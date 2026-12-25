@@ -76,6 +76,12 @@ export type BuiltinDeclarations = Omit<ProviderDeclarations, 'binary'> & {
   readonly signInCommand?: string;
   /** Optional CLI credentials, in preference order. Only the exact built-in profile may use them. */
   readonly signInKeys?: readonly string[];
+  /**
+   * How the CLI itself says whether it is signed in, asked when the provider is managed outside
+   * Timon (`externally-managed.ts`): `args` go to the configured binary. `jsonField` names a boolean
+   * of the JSON it prints; without it, exit 0 means signed in and 1 means not. Absent: unknown.
+   */
+  readonly statusCommand?: { readonly args: readonly string[]; readonly jsonField?: string };
   /** What to do once that command runs, when the CLI does not sign in by itself (`/login` inside `claude`). */
   readonly signInThen?: string;
   /**
@@ -171,6 +177,10 @@ const ProductBackendSchema = z.object({
   binary: z.unknown().optional(),
   credentialDirs: z.array(z.string()).max(4).optional(),
   signInCommand: COMMAND.optional(),
+  statusCommand: z.object({
+    args: z.array(z.string().regex(/^[A-Za-z0-9_.=-]{1,64}$/)).min(1).max(8),
+    jsonField: z.string().regex(/^[A-Za-z][A-Za-z0-9_]{0,63}$/).optional(),
+  }).strict().optional(),
   signInKeys: z.array(z.string().regex(/^[A-Z][A-Z0-9_]{0,63}$/)).min(1).max(8).optional(),
   signInThen: COMMAND.optional(),
   signInEnv: z.object({ linux: SIGN_IN_VARS.optional(), darwin: SIGN_IN_VARS.optional() }).strict().optional(),

@@ -22,6 +22,7 @@ import { ProviderRow } from '@/components/provider-list/provider-row';
 import { onboardingProvider, otherCopyNotice, providerCliState, type InstallJob, type ProviderCli } from '@/lib/provider-clis';
 import type { HostFlowKind } from '@/lib/host-sign-in';
 import { HostSignInDialog } from './host-sign-in-dialog';
+import { ManagedOutsideNote } from '@/components/provider-page/managed-outside-note';
 import { t } from '@/lib/i18n';
 import { cn } from '@/lib/utils';
 import { useProviderCliCards, type ProviderCliSignInOutcome } from './provider-cli-context';
@@ -172,10 +173,13 @@ function OnboardingProviderRow({ cli, job, chained, unfound, outcome, onInstall,
   const canInstall = cli.installable && !cli.unsupportedVersion && state === 'missing';
   const blocked = !host || host.disabled || running;
   const manual = failed?.result?.command ?? cli.installCommand;
-  const signingIn = state === 'signIn' || state === 'bundled';
+  const managedOutside = cli.externallyManaged === true;
+  const signingIn = !managedOutside && (state === 'signIn' || state === 'bundled');
 
   let action: ReactElement | null = null;
-  if (running || (chained && state === 'missing')) {
+  if (managedOutside && state !== 'ready') {
+    action = <ManagedOutsideNote />;
+  } else if (running || (chained && state === 'missing')) {
     action = (
       <span role="status" className="inline-flex h-7 items-center gap-1.5 whitespace-nowrap rounded-full bg-muted px-3 text-xs font-medium text-muted-foreground">
         <Loader2 className="size-3.5 animate-spin" aria-hidden />{t('providerClis.installing')}

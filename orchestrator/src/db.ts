@@ -3178,6 +3178,10 @@ for (const table of ['layout_proposals', 'command_requests']) {
   if (!cardCols.includes('origin_id')) db.exec(`ALTER TABLE ${table} ADD COLUMN origin_id TEXT`);
 }
 
+// "Managed outside Timon", per provider (`backends/externally-managed.ts`).
+const overlayCols = (db.prepare(`PRAGMA table_info(backend_overlays)`).all() as { name: string }[]).map((c) => c.name);
+if (!overlayCols.includes('externally_managed')) db.exec(`ALTER TABLE backend_overlays ADD COLUMN externally_managed INTEGER NOT NULL DEFAULT 0`);
+
 // One span per unit of work inside a mission (turn, tool call, permission,
 // spawn…). `events` stays the raw truth; a span points at its events through
 // `event_id_start` / `event_id_end`. `id` is the backend's tool_use_id when
@@ -6846,6 +6850,8 @@ function projectTodoWhere(f: ProjectTodoFilter): { sql: string[]; args: unknown[
 export type BackendOverlayRow = {
   id: string; disabled: number; label: string | null; icon: string | null;
   brand: string | null; rank: number | null; models: string | null; updated_at: number;
+  /** Written by `setBackendExternallyManaged` alone: saving the rest of an overlay keeps it. */
+  externally_managed?: number;
 };
 
 /** Parses `raw`, applies `rename`, and returns the new JSON, or null when
@@ -6990,6 +6996,15 @@ export const dbApi = {
       ON CONFLICT(id) DO UPDATE SET disabled=excluded.disabled, label=excluded.label,
       icon=excluded.icon, brand=excluded.brand, rank=excluded.rank,
       models=excluded.models, updated_at=excluded.updated_at`).run(row);
+  },
+  isBackendExternallyManaged(id: string): boolean {
+    return !!db.prepare('SELECT 1 FROM backend_overlays WHERE id = ? AND externally_managed = 1').get(id);
+  },
+  /** `disabled` only seeds a new row: an overlay's value wins over the profile's, so it must repeat it. */
+  setBackendExternallyManaged(id: string, managed: boolean, disabled: boolean): void {
+    db.prepare(`INSERT INTO backend_overlays (id, disabled, externally_managed, updated_at) VALUES (?, ?, ?, ?)
+      ON CONFLICT(id) DO UPDATE SET externally_managed=excluded.externally_managed, updated_at=excluded.updated_at`)
+      .run(id, Number(disabled), Number(managed), Date.now());
   },
 
   // ── tasks ──────────────────────────────────────────────────────────────────

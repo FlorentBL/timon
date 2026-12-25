@@ -4,6 +4,9 @@ import { z } from 'zod';
 import { dbApi } from '../db.js';
 import { activeProfiles, installedProfiles } from './registry.js';
 import { accountCacheSlugs } from './catalog.js';
+import { canBeManagedOutside, externallyManaged, forgetExternalStatus } from './externally-managed.js';
+import { forgetProviderSignIn } from './sign-in-state.js';
+import { backendAccountsChanged } from './accounts.js';
 
 export const overlayPatchSchema = z.strictObject({
   models: z.array(preferredModelSchema).max(500).optional(),
@@ -16,7 +19,17 @@ export const overlayPatchSchema = z.strictObject({
   icon: iconSchema.nullable().optional(),
   brand: z.string().regex(/^[a-z0-9][a-z0-9-]{0,39}$/).nullable().optional(),
   rank: z.number().int().min(0).max(10000).optional(),
+  externallyManaged: z.boolean().optional(),
 });
+
+/** What was asked of the CLI no longer holds, and neither does what was read from its files. */
+function setExternallyManaged(id: string, managed: boolean, disabled: boolean): void {
+  if (externallyManaged(id) === managed) return;
+  dbApi.setBackendExternallyManaged(id, managed, disabled);
+  forgetExternalStatus(id);
+  forgetProviderSignIn(id);
+  backendAccountsChanged();
+}
 
 export function saveBackendOverlay(id: string, raw: unknown): void {
   const patch = overlayPatchSchema.parse(raw);
@@ -26,9 +39,17 @@ export function saveBackendOverlay(id: string, raw: unknown): void {
   if (patch.disabled && active.some((entry) => entry.profile.id === id) && active.length === 1) {
     throw new Error('The last active backend cannot be disabled');
   }
+  if (patch.externallyManaged && !canBeManagedOutside(id)) throw new Error('This provider has no CLI of its own to manage outside Timon');
   const previous = dbApi.listBackendOverlays().find((row) => row.id === id);
   const old = modelPreferences(id);
-  const { models: inputModels, removedModels, defaultModel: inputDefault, ...fields } = patch;
+  const { models: inputModels, removedModels, defaultModel: inputDefault, externallyManaged: managed, ...fields } = patch;
+  const disabledNow = !!(previous?.disabled ?? profile.disabled);
+  // On its own, the switch leaves the rest of the overlay alone: saving it must not pin a default model.
+  if (managed !== undefined && Object.keys(patch).length === 1) {
+    setExternallyManaged(id, managed, disabledNow);
+    activeProfiles();
+    return;
+  }
   const known = new Map((old?.models ?? []).map((model) => [model.slug, model]));
   // A model the account's own cache lists is the account's, not an addition by hand: stamped as
   // one, it would outlive the account dropping it (`currentBackends` keeps what `addedAt` marks).
@@ -58,5 +79,6 @@ export function saveBackendOverlay(id: string, raw: unknown): void {
     disabled: patch.disabled === undefined ? previous?.disabled ?? 0 : Number(patch.disabled),
     updated_at: Date.now(),
   });
+  if (managed !== undefined) setExternallyManaged(id, managed, disabledNow);
   activeProfiles();
 }

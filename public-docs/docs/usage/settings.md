@@ -80,7 +80,7 @@ access to the Providers screen (see [Several accounts](./multi-user.md#access-to
 
 - **Default provider**, at the top, is the provider a mission runs on when nothing names one. It is the same setting as **Preferred provider** in **Auto switch**: **Automatic** leaves the choice to Timon and says which provider that is now.
 - The providers come in two groups: **Connected**, the ones a mission can run on now, and **Other providers**. The search field filters both, accents ignored.
-- Each row shows the provider's logo, its name and one status: **Account connected**, **Available on this computer**, **Not connected**, **Not downloaded**, **Waiting for your authorization**, **Blocked** or **Turned off**, plus an **Update available** badge when its program or catalog agent has a newer version. A provider that runs on an API key (Z.ai, Kimi, Ollama Cloud, an endpoint you added) stays **Not connected** until its key is saved, even when the program it uses (Claude Code, Codex) is signed in on this computer. Click a row to open the provider's page.
+- Each row shows the provider's logo, its name and one status: **Account connected**, **Available on this computer**, **Not connected**, **Not downloaded**, **Waiting for your authorization**, **Sign-in state unknown** (a [CLI managed outside Timon](#a-cli-managed-outside-timon) that gave no answer), **Blocked** or **Turned off**, plus an **Update available** badge when its program or catalog agent has a newer version. A provider that runs on an API key (Z.ai, Kimi, Ollama Cloud, an endpoint you added) stays **Not connected** until its key is saved, even when the program it uses (Claude Code, Codex) is signed in on this computer. Click a row to open the provider's page.
 - **Reorder** shows the providers in the order of the model selectors. Drag a row's handle to move it; keyboard users press Space on the handle, move with the arrow keys, then press Space again. **Done** brings the groups back.
 - **Check** looks again, in one go, for every provider's program and its updates, and for the catalog: after you installed a tool while Timon was running, for example.
 
@@ -165,6 +165,16 @@ For a provider brought by a plugin you installed, the section also shows the plu
 - **Blocked: this program cannot be run by a plugin**: no plugin may run a shell, a script interpreter, a generic launcher or a program Timon manages itself (such as `claude` or `codex`). No authorization can unblock it; only the plugin's publisher can change what it runs.
 
 Providers that come with Timon are not asked for any authorization.
+
+### A CLI managed outside Timon
+
+Some people install and sign in a provider's command-line tool themselves, for example under a system account of its own, with a small launcher of the same name where Timon looks for the program. Its files are then not in the account Timon runs as. Turn on **Managed outside Timon**, in the **Program** section of the provider's page (off by default; superadmin or full access to the Providers screen). The switch is there for a provider with a command-line tool of its own; one reached with an API key (Z.ai, Kimi, Ollama Cloud) has none, since it runs through another provider's tool.
+
+- Timon asks the CLI itself whether it is signed in, through the configured program (`claude auth status`, `codex login status`), instead of reading files of its own account. The answer is kept a few minutes; **Try again** asks again. When the CLI gives no clear answer, or the provider has no such command (only Claude and Codex have one today), the provider reads **Sign-in state unknown**, never **Account connected** by guess. The same goes for a launcher that fails. A mission that ran on it successfully still counts as signed in for a while.
+- **Install**, **Update**, **Sign in** and **Reconnect** give way to **Managed outside Timon**, for this computer and for subscription accounts, and Timon refuses them. Update the tool and sign it in where it runs. A sign-in Timon kept for this provider is put aside, not deleted: it is used again once you turn the switch off.
+- Timon still looks for newer versions, and no longer reports a second copy of the program.
+
+A long-lived Claude token you saved by hand stays saved, is still given to missions, and is given to the status check too.
 
 **Settings → AI models → Auto switch** opens on **Preferred provider**: the provider new agents, missions and chats run on when they name none. It applies only while that provider is signed in; **Automatic** takes the first signed-in provider. A provider whose CLI is installed but signed in to nobody carries a **Not signed in** badge in every model selector, and Auto switch never moves work onto it: with a single signed-in provider, a quota limit stops the work instead of switching. Changing the preferred provider never moves a conversation already started: it keeps the provider it began on.
 

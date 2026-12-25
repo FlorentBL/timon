@@ -6,7 +6,7 @@
  */
 
 export const PROVIDER_STATUSES = [
-  'disabled', 'blocked', 'not-installed', 'needs-authorization', 'connected', 'not-connected', 'available',
+  'disabled', 'blocked', 'not-installed', 'needs-authorization', 'connected', 'not-connected', 'available', 'unknown',
 ] as const;
 export type ProviderStatus = typeof PROVIDER_STATUSES[number];
 
@@ -23,6 +23,8 @@ export type ProviderStatusInput = {
   failed: boolean;
   /** The host's own sign-in: `false` only when the daemon KNOWS it is signed out. */
   signedIn: boolean | null;
+  /** Managed outside Timon: only its CLI can say whether it is signed in. */
+  externallyManaged?: boolean;
   /** A subscription account signed in through Timon and not waiting for a new sign-in. */
   accountConnected: boolean;
   secretRequired: boolean;
@@ -52,6 +54,8 @@ export function providerStatus(input: ProviderStatusInput): ProviderStatus {
   if (input.secretRequired && !input.secretPresent) return 'not-connected';
   if (input.signedIn === true || input.accountConnected) return 'connected';
   if (input.secretRequired && input.secretPresent && input.usable) return 'connected';
+  // Said rather than guessed: nothing Timon can read tells whether that CLI is signed in.
+  if (input.externallyManaged && input.signedIn === null && input.usable) return 'unknown';
   if (input.signedIn === false || (input.secretRequired && !input.secretPresent) || !input.usable) return 'not-connected';
   return 'available';
 }
