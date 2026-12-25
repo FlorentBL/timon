@@ -12,7 +12,7 @@ import { t } from '@/lib/i18n';
 
 /** Same order and names as the daemon's `PROVIDER_STATUSES`. */
 export const PROVIDER_STATUSES = [
-  'disabled', 'blocked', 'not-installed', 'needs-authorization', 'connected', 'not-connected', 'available',
+  'disabled', 'blocked', 'not-installed', 'needs-authorization', 'connected', 'not-connected', 'available', 'unknown',
 ] as const;
 export type ProviderStatus = typeof PROVIDER_STATUSES[number];
 
@@ -86,6 +86,8 @@ export type ProviderOverview = {
   catalogAgent: { id: string; version: string; latest: string | null; state: string; integrity: string; updateAvailable: boolean } | null;
   enabled: boolean;
   isDefault: boolean;
+  /** "Managed outside Timon"; `null` or absent (an older daemon): no switch to show. */
+  externallyManaged?: boolean | null;
   backends: ProviderBackendView[];
   modelCount: number;
   /** Absent from a daemon older than the provider page. */
@@ -145,6 +147,7 @@ const TONES: Readonly<Record<ProviderStatus, StatusTone>> = {
   connected: 'ready',
   available: 'ready',
   'not-connected': 'action',
+  unknown: 'off',
   'not-installed': 'action',
   'needs-authorization': 'action',
   blocked: 'blocked',

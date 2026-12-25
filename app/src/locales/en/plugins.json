@@ -1019,7 +1019,8 @@
     "not-installed": "Not downloaded",
     "needs-authorization": "Waiting for your authorization",
     "blocked": "Blocked",
-    "disabled": "Turned off"
+    "disabled": "Turned off",
+    "unknown": "Sign-in state unknown"
   },
   "providerPage": {
     "accountConnectors": {
@@ -1199,6 +1200,11 @@
       "off": "Off. Turned on, an Antigravity agent in Bypass permissions runs without any approval, on your Google account, at your own risk. Timon is not liable for any restriction or ban of that account.",
       "turnedOn": "Bypass permissions now approves everything inside Antigravity.",
       "turnedOff": "Antigravity asks Timon again in Bypass permissions."
+    },
+    "managedOutside": {
+      "note": "Managed outside Timon",
+      "title": "Managed outside Timon",
+      "description": "Turn on when someone else installs and signs in this CLI, for instance under another system account. Timon asks the CLI whether it is signed in, and neither updates it nor signs it in."
     }
   },
   "providerList": {

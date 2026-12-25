@@ -34,6 +34,7 @@ import { openTerminalWindowSettled } from '@/lib/terminal-web';
 import { cn } from '@/lib/utils';
 import { ProviderSettingMenu } from '@/components/provider-page/provider-section';
 import { HostSignInDialog } from './host-sign-in-dialog';
+import { ManagedOutsideNote } from '@/components/provider-page/managed-outside-note';
 import {
   ProviderCliCardsProvider, useProviderCliCards, type ProviderCliCardsMode, type ProviderCliCardsValue, type ProviderCliSignInOutcome,
 } from './provider-cli-context';
@@ -198,7 +199,8 @@ function ProviderCliCard({ cli, job }: { cli: ProviderCli; job: InstallJob | nul
   const canUpdate = cli.installable && !cli.unsupportedVersion && cli.updateAvailable && !canInstall;
   const otherCopy = otherCopyNotice(cli.label, cli);
   const blocked = !host || host.disabled || running;
-  const signingIn = state === 'bundled' || state === 'signIn';
+  const managedOutside = cli.externallyManaged === true;
+  const signingIn = !managedOutside && (state === 'bundled' || state === 'signIn');
   // Signed in in the app when Timon can keep the sign-in, as on the setup and the provider page.
   const inApp = signingIn && cli.host?.browser === true;
   // ONE main action: signing in comes first, an install or an update it hides goes in the "…" menu.
@@ -227,11 +229,12 @@ function ProviderCliCard({ cli, job }: { cli: ProviderCli; job: InstallJob | nul
         <span className={state === 'ready'
           ? 'rounded-full bg-emerald-500/15 px-2 py-0.5 text-[11px] font-medium text-emerald-700 dark:text-emerald-300'
           : 'rounded-full bg-muted px-2 py-0.5 text-[11px] font-medium text-muted-foreground'}>
-          {t(`providerClis.state.${state}`)}
+          {managedOutside && cli.path && cli.signedIn === null ? t('providerStatus.unknown') : t(`providerClis.state.${state}`)}
         </span>
         {cli.version && <span className="text-xs tabular-nums text-muted-foreground">{t('providerClis.version', { version: cli.version })}</span>}
-        {primary || menu ? (
+        {primary || menu || managedOutside ? (
           <div className="ml-auto flex items-center gap-1">
+            {managedOutside && <ManagedOutsideNote />}
             {primary === 'install' && (
               <Button type="button" size="sm" disabled={blocked} onClick={() => void host?.install(cli.name)}>
                 {running && <Loader2 className="mr-2 size-4 animate-spin" aria-hidden />}

@@ -12,6 +12,7 @@
  * anyone or for the instance (missions nobody owns).
  */
 
+import { ManagedOutsideNote } from '@/components/provider-page/managed-outside-note';
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent, type ReactElement } from 'react';
 import { toast } from 'sonner';
 import { Check, Copy, ExternalLink, Plus } from 'lucide-react';
@@ -255,7 +256,11 @@ export type AccountGesture = 'connect' | 'reconnect' | 'rename' | 'assign' | 'de
  * one visible action only when the account needs it; nothing at all while a
  * panel is open under the row, or for an account the viewer only uses.
  */
-export function accountGestures(status: AccountStatus, options: { canManage: boolean; panelOpen: boolean; rename: boolean; assign: boolean }): {
+export function accountGestures(status: AccountStatus, options: {
+  canManage: boolean; panelOpen: boolean; rename: boolean; assign: boolean;
+  /** The CLI is managed outside Timon: no sign-in is offered. */
+  managedOutside?: boolean;
+}): {
   primary: AccountGesture | null;
   menu: AccountGesture[];
 } {
@@ -263,9 +268,9 @@ export function accountGestures(status: AccountStatus, options: { canManage: boo
   const signIn: AccountGesture = status === 'notConnected' ? 'connect' : 'reconnect';
   const needsSignIn = status === 'notConnected' || status === 'reauth';
   return {
-    primary: needsSignIn ? signIn : null,
+    primary: needsSignIn && !options.managedOutside ? signIn : null,
     menu: [
-      ...(needsSignIn ? [] : [signIn]),
+      ...(needsSignIn || options.managedOutside ? [] : [signIn]),
       ...(options.rename ? ['rename' as const] : []),
       ...(options.assign ? ['assign' as const] : []),
       'delete',
@@ -273,7 +278,7 @@ export function accountGestures(status: AccountStatus, options: { canManage: boo
   };
 }
 
-export function AccountRow({ account, ownerName, canManage, panelOpen, icon, grantees, onSignIn, onRename, onAssign, onDelete, children }: {
+export function AccountRow({ account, ownerName, canManage, panelOpen, icon, grantees, managedOutside, onSignIn, onRename, onAssign, onDelete, children }: {
   account: BackendAccount;
   ownerName: string | null;
   canManage: boolean;
@@ -282,6 +287,7 @@ export function AccountRow({ account, ownerName, canManage, panelOpen, icon, gra
   icon: ReactElement;
   /** Names of the users it is assigned to; shown to the superadmin only. */
   grantees?: string[];
+  managedOutside?: boolean;
   onSignIn: () => void;
   onRename?: () => void;
   /** Present for the superadmin, who alone assigns an account. */
@@ -290,7 +296,7 @@ export function AccountRow({ account, ownerName, canManage, panelOpen, icon, gra
   children?: ReactElement | null;
 }): ReactElement {
   const status = accountStatus(account);
-  const gestures = accountGestures(status, { canManage, panelOpen, rename: onRename !== undefined, assign: onAssign !== undefined });
+  const gestures = accountGestures(status, { canManage, panelOpen, rename: onRename !== undefined, assign: onAssign !== undefined, managedOutside });
   const details = [
     account.identity ? t('backendAccounts.signedInAs', { identity: account.identity }) : t('backendAccounts.notSignedIn'),
     ...(ownerName !== null ? [ownerName] : []),
@@ -311,7 +317,7 @@ export function AccountRow({ account, ownerName, canManage, panelOpen, icon, gra
       status={<span className="block truncate">{details.join(' · ')}</span>}
       action={gestures.primary ? (
         <Button type="button" size="sm" variant="outline" className="h-8" onClick={run[gestures.primary]}>{t(`backendAccounts.${gestures.primary}`)}</Button>
-      ) : null}
+      ) : managedOutside ? <ManagedOutsideNote /> : null}
       menuLabel={t('providerPage.connection.accountMore', { name: account.name })}
       menu={gestures.menu.length > 0 ? gestures.menu.map((gesture) => (
         <DropdownMenuItem key={gesture} onSelect={run[gesture]}
@@ -490,9 +496,11 @@ function AddAccountForm({ backends, users, superadmin, onCreated, onCancel }: {
  * backends, and what may be added to them (a provider page); `onChanged` is
  * called after any change it made, once the list is read again.
  */
-export function BackendAccountsList({ backends, onChanged }: {
+export function BackendAccountsList({ backends, onChanged, managedOutside }: {
   backends?: readonly BackendName[];
   onChanged?: () => void;
+  /** The CLI of these backends is managed outside Timon: no account is added or signed in here. */
+  managedOutside?: boolean;
 } = {}): ReactElement {
   const me = useMe();
   const superadmin = actingUser(me)?.is_superadmin === true;
@@ -578,6 +586,7 @@ export function BackendAccountsList({ backends, onChanged }: {
             panelOpen={open !== null}
             icon={iconOf(account.backend)}
             grantees={superadmin ? (account.grantedTo ?? []).map((id) => userNames.get(id) ?? id) : undefined}
+            managedOutside={managedOutside}
             onSignIn={() => setPanel({ id: account.id, kind: 'login' })}
             onRename={() => setPanel({ id: account.id, kind: 'rename' })}
             {...(superadmin ? { onAssign: () => setPanel({ id: account.id, kind: 'grants' }) } : {})}
@@ -590,7 +599,7 @@ export function BackendAccountsList({ backends, onChanged }: {
           </AccountRow>
         );
       })}
-      {scoped !== null && scoped.backends.length > 0 && (adding ? (
+      {!managedOutside && scoped !== null && scoped.backends.length > 0 && (adding ? (
         <div className="px-1 py-1">
           <AddAccountForm
             backends={scoped.backends}
