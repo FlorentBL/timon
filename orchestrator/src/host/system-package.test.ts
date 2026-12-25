@@ -6,7 +6,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  NSIS_SILENT_ARGS, cliLauncherIn, defaultPackageRoot, installPackage, installedPackageVersion,
+  NSIS_SILENT_ARGS, cliLauncherIn, commandEnv, defaultPackageRoot, installPackage, installedPackageVersion,
   packageFormatOf, packageInstallPlan, packageRootOf, shellQuote,
   type CommandResult, type InstallDeps, type PackageInstallPlan, type SystemCommand,
 } from './system-package.js';
@@ -88,6 +88,41 @@ test('the outcome: installed, a password nobody can type, a failure with the las
   assert.match((failed as { reason: string }).reason, /exit 100\): E: Unable to locate package/);
   // A wrong password typed in a terminal is a failure, not a command to hand over.
   assert.equal((await installPackage(sudoPlan(true), true, deps({ code: 1, stderr: 'sudo: a password is required' }))).status, 'failed');
+});
+
+test('sudo -n wanting a password is recognised in the words of sudo and of sudo-rs', async () => {
+  for (const stderr of [
+    'sudo: a password is required\n',
+    'sudo: a terminal is required to read the password; either use the -S option to read from standard input or configure an askpass helper\n',
+    'sudo: no tty present and no askpass program specified\n',
+    'sudo: interactive authentication is required\n',
+  ]) {
+    assert.deepEqual(
+      await installPackage(sudoPlan(false), false, deps({ code: 1, stderr })),
+      { status: 'needs_privileges', command: `sudo apt-get install -y '${DEB}'` },
+      stderr,
+    );
+  }
+});
+
+test('a refusal or an installation error that is not about a password stays a failure', async () => {
+  for (const stderr of [
+    "sudo: I'm sorry ann. I'm afraid I can't do that.\n",
+    'E: Could not get lock /var/lib/dpkg/lock-frontend\n',
+    'Failed to restart timon.service: Interactive authentication required.\n',
+  ]) {
+    assert.equal((await installPackage(sudoPlan(false), false, deps({ code: 1, stderr }))).status, 'failed', stderr);
+  }
+});
+
+test('the C locale for every output Timon reads, the person\'s language for a sudo prompt', () => {
+  const env = { LANG: 'fr_FR.UTF-8', LC_ALL: 'fr_FR.UTF-8' };
+  const c = { LANG: 'fr_FR.UTF-8', LC_ALL: 'C' };
+  const sudo = (...args: string[]): SystemCommand => ({ file: '/usr/bin/sudo', args });
+  assert.deepEqual(commandEnv(sudo('-n', '/usr/bin/dpkg', '-i', DEB), env), c);
+  assert.deepEqual(commandEnv(sudo('-n', '/usr/sbin/installer', '-pkg', PKG, '-target', '/'), env), c);
+  assert.deepEqual(commandEnv(sudo('/usr/bin/apt-get', 'install', '-y', DEB), env), c);
+  assert.deepEqual(commandEnv(sudo('/usr/bin/dpkg', '-i', DEB), env), env);
 });
 
 const unmet = { code: 100, stderr: 'E: Unmet dependencies\n' };
