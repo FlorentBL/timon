@@ -1701,6 +1701,7 @@
       "holdGlobalCap": "En attente de départ : {current}/{max} missions en cours",
       "holdMaxParallel": "En attente de départ : {current}/{max} tâches en cours",
       "holdDisk": "En attente de départ : disque presque plein",
+      "holdBudget": "En attente de départ : budget de tokens du projet atteint ({current}/{max})",
       "holdOther": "En attente de départ",
       "holdSince": "depuis {age}"
     }
