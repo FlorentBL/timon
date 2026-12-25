@@ -51,6 +51,7 @@ import { ProfileEnvError, probeProfileEnv, probeResolver, resolveProfileEnv } fr
 import { localEnvNames, localEnvReason } from './local-env.js';
 import { accountConfigDir, accountInstance, listBackendAccounts, onBackendAccountsChanged, type BackendAccountRow } from './accounts.js';
 import { getHostSignIn, hostSignInDir, hostSignInId } from './host-sign-in.js';
+import { externallyManaged, lastExternalStatus } from './externally-managed.js';
 import { ACCOUNT_ID_RE, baseBackendId, isAccountInstanceId } from './instance-id.js';
 import { managedDialectReason, managedProfileProblems, packManagedProblems, unsupportedPackProfileReason, unsupportedProfileReason } from './managed-profile.js';
 import { execDeniedReason } from '../plugins/policy.js';
@@ -1318,6 +1319,8 @@ function profileAuthCheck(id: string): ProviderDeclarations['authStatus'] {
 }
 
 export async function providerAuthStatus(id: string, env: Readonly<Record<string, string>> = {}): Promise<ProviderAuthStatus | null> {
+  // Its files are not the daemon's to read: only the CLI answers for it (`sign-in-state.ts` asks).
+  if (externallyManaged(id)) return lastExternalStatus(id);
   const kept = keptStatus(id);
   if (kept) return kept;
   const authStatus = profileAuthCheck(id);
@@ -1354,6 +1357,7 @@ export function protocolOfDialect(dialectId: string): ProviderProtocol | null {
  * `null` when the provider declared no way to tell, or only an asynchronous one.
  */
 export function authStatusNow(id: string, env: Readonly<Record<string, string>> = {}): ProviderAuthStatus | null {
+  if (externallyManaged(id)) return lastExternalStatus(id);
   const kept = keptStatus(id);
   if (kept) return kept;
   const authStatus = profileAuthCheck(id);

@@ -43,6 +43,7 @@ import { clearBackendCooldown } from '../backend-fallback.js';
 import { resetBreaker } from '../backend-breaker.js';
 import { beginAccountSignIn } from './account-signin.js';
 import { cliLaunch, cliProbeEnv, type CliLaunch } from './cli-launch.js';
+import { externallyManaged } from './externally-managed.js';
 import {
   BackendAccountIdentityTakenError, LOGIN_STAGING_DIR, accountInstance, accountLoginStagingDir,
   ensureAccountConfigDir, findBackendAccountByIdentity, getBackendAccount, setBackendAccountIdentity,
@@ -88,7 +89,7 @@ export type LoginInitiator = { userId: string; binding: string };
 export type Identity = { key: string; label: string };
 
 export class LoginFlowError extends Error {
-  constructor(readonly code: 'unsupported' | 'not_waiting' | 'bad_code', message: string) {
+  constructor(readonly code: 'unsupported' | 'not_waiting' | 'bad_code' | 'managed_externally', message: string) {
     super(message);
     this.name = 'LoginFlowError';
   }
@@ -478,7 +479,13 @@ function hostTarget(backend: string): LoginTarget {
  * Starts signing `account` in. A flow already running on the account is
  * cancelled first: one CLI login per account at a time.
  */
+/** Refused here, whoever calls: a CLI managed outside Timon is not signed in by Timon. */
+function assertSignsIn(backend: string): void {
+  if (externallyManaged(backend)) throw new LoginFlowError('managed_externally', 'this CLI is managed outside Timon: sign it in where it runs');
+}
+
 export function startAccountLogin(account: BackendAccountRow, initiator: LoginInitiator): LoginView {
+  assertSignsIn(account.backend);
   return startLogin(accountTarget(account), initiator);
 }
 
@@ -653,6 +660,7 @@ function hostKey(backend: string): string {
 
 /** Starts signing the host's `backend` in from the browser, into Timon's folder. */
 export function startHostLogin(backend: string, initiator: LoginInitiator): LoginView {
+  assertSignsIn(backend);
   const host = hostDeclaration(backend);
   if (!host) throw new LoginFlowError('unsupported', `backend ${backend} cannot keep the host's sign-in`);
   if (hostTokenOnly(backend, host)) {
@@ -803,6 +811,7 @@ function tokenSeen(flow: TokenFlow, screen: string): boolean {
  * token with no code typed: it is read all the same, before or after the prompt.
  */
 export function startHostToken(backend: string, initiator: LoginInitiator): LoginView {
+  assertSignsIn(backend);
   const driver = hostDeclaration(backend)?.token;
   const entry = activeProfiles().find((candidate) => candidate.profile.id === backend && !candidate.account);
   if (!driver || !entry || isRemoteDialect(entry.dialect)) throw new LoginFlowError('unsupported', `backend ${backend} mints no long-lived token`);

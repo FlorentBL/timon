@@ -19,6 +19,8 @@
 import type { Request, Response, Router } from 'express';
 import { z } from 'zod';
 import { recheckBinaries } from '../../backends/binary-pins.js';
+import { externallyManaged } from '../../backends/externally-managed.js';
+import { apiError } from '../../api-error.js';
 import { installBackendPlanFor } from '../../host/machine.js';
 import { PROVIDER_CLI_NAMES, providerClis, setupBackendsNow } from '../../onboarding.js';
 import { cliInstallJob, startCliInstall, type InstallDeps } from '../../provider-cli-install.js';
@@ -101,6 +103,11 @@ export function registerProviderCliRoutes(router: Router, deps: RouteDeps = {}):
     const name = cliName(req, res);
     if (!name) return;
     const declared = providerClis().find((cli) => cli.name === name);
+    // Installing here would put a second copy in the daemon's home, which missions would not run.
+    if (declared && externallyManaged(declared.provider)) {
+      res.status(409).json(apiError('managed_externally', 'this CLI is managed outside Timon'));
+      return;
+    }
     // No installer at all, or none for this OS (opencode on Windows): the card links to the vendor's page.
     if (!declared?.installer || !installBackendPlanFor(name, deps.platform ?? process.platform)) {
       res.status(409).json({ error: 'no_installer' });

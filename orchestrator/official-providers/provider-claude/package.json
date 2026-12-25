@@ -101,6 +101,14 @@
           "seedsMainAgent": true,
           "readOnlyTools": true,
           "minimalContext": true,
+          "statusCommand": {
+            "args": [
+              "auth",
+              "status",
+              "--json"
+            ],
+            "jsonField": "loggedIn"
+          },
           "signInCommand": "claude",
           "signInKeys": ["CLAUDE_CODE_OAUTH_TOKEN", "ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN"],
           "signInThen": "/login",

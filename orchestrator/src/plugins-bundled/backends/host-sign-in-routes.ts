@@ -24,6 +24,7 @@ import {
   startHostLogin, startHostToken, submitHostLoginCode, submitHostTokenCode, type LoginInitiator, type LoginView,
 } from '../../backends/account-login.js';
 import { hostSignInView } from '../../backends/host-sign-in-view.js';
+import { externallyManaged } from '../../backends/externally-managed.js';
 
 const Backend = z.string().regex(/^[a-z0-9][a-z0-9-]{0,63}$/);
 const EmptyBody = z.object({}).strict();
@@ -69,6 +70,7 @@ function invalid(res: Response, error: z.ZodError): void {
 
 function refused(res: Response, error: unknown): void {
   if (!(error instanceof LoginFlowError)) throw error;
+  if (error.code === 'managed_externally') return void res.status(409).json(apiError('managed_externally', error.message));
   const status = error.code === 'bad_code' || error.code === 'unsupported' ? 400 : 409;
   res.status(status).json(apiError('signin_refused', error.message, { detail: error.message }));
 }
@@ -100,6 +102,8 @@ export function registerHostSignInRoutes(router: Router): void {
     if (!operator(req, res)) return;
     const backend = backendOf(req, res);
     if (!backend) return;
+    // The kept sign-in is put aside, not used: it is forgotten once the switch is off again.
+    if (externallyManaged(backend)) return void res.status(409).json(apiError('managed_externally', 'this CLI is managed outside Timon'));
     if (await forgetHostLogin(backend)) auditRequest(req, 'backend_host.forget', backend);
     res.json({ hostSignIn: hostSignInView(backend) });
   });
