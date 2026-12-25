@@ -3,7 +3,7 @@
 /**
  * What the project consumed: the tokens its missions spent, per backend and
  * per account, over a period the person picks (7 days to begin with). Read
- * from `/api/projects/:slug/usage`, the figure `timon project usage` prints.
+ * from `/api/ui/projects/:slug/usage`, the figure `timon project usage` prints.
  * Nothing shows while the project has spent nothing in the period and the
  * default period is open: a row saying "0 tokens" tells nothing.
  */
@@ -44,7 +44,7 @@ export function UsageSection({ slug }: ProjectSectionProps): ReactElement | null
     if (!slug) return;
     const abort = new AbortController();
     setRows(null);
-    fetch(`/api/projects/${encodeURIComponent(slug)}/usage?since=${period}`, { cache: 'no-store', signal: abort.signal })
+    fetch(`/api/ui/projects/${encodeURIComponent(slug)}/usage?since=${period}`, { cache: 'no-store', signal: abort.signal })
       .then((r) => (r.ok ? (r.json() as Promise<UsageResponse>) : null))
       .then((body) => { if (!abort.signal.aborted) setRows(body?.rows ?? []); })
       .catch(() => { if (!abort.signal.aborted) setRows([]); });
