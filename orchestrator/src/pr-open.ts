@@ -295,9 +295,9 @@ type BranchCommit = {
   message: string;
 };
 
-async function readBranchCommits(repo: string, range: string): Promise<BranchCommit[] | null> {
+async function readBranchCommits(repo: string, ...revisions: string[]): Promise<BranchCommit[] | null> {
   const format = ['%h', '%an', '%ae', '%cn', '%ce', '%B'].join(FIELD);
-  const r = await gitRead(repo, ['log', '--no-color', `--format=${format}${RECORD}`, range]);
+  const r = await gitRead(repo, ['log', '--no-color', `--format=${format}${RECORD}`, ...revisions]);
   if (r.code !== 0) return null;
   return r.stdout
     .split(RECORD)
@@ -312,6 +312,8 @@ async function readBranchCommits(repo: string, range: string): Promise<BranchCom
 function checkIdentity(
   expected: { name: string; email: string } | null,
   commits: readonly BranchCommit[] | null,
+  /** Only the commits an open pull request does not hold yet were read. */
+  unpublishedOnly: boolean,
 ): PrCheck {
   if (!expected) return { name: 'commit_identity', ok: false, detail: 'the repository configures no user.name and user.email to compare the commits with' };
   if (!commits) return { name: 'commit_identity', ok: false, detail: 'cannot read the commits of the branch' };
@@ -321,7 +323,10 @@ function checkIdentity(
     || c.committerName !== expected.name
     || c.committerEmail !== expected.email
   ));
-  if (wrong.length === 0) return { name: 'commit_identity', ok: true, detail: `every commit is by ${expected.name} <${expected.email}>` };
+  if (wrong.length === 0) {
+    const which = unpublishedOnly ? 'every commit not yet on the pull request' : 'every commit';
+    return { name: 'commit_identity', ok: true, detail: `${which} is by ${expected.name} <${expected.email}>` };
+  }
   const shown = wrong.slice(0, 5).map((c) => c.hash).join(', ');
   return {
     name: 'commit_identity',
@@ -420,34 +425,31 @@ async function checkPublicTree(
 
 /** The remote branch, if any, must be contained in the local one: the push
  *  then only moves it forward. A remote that moved on its own is never
- *  overwritten; it is merged into the local branch first, by hand. */
+ *  overwritten; it is merged into the local branch first, by hand.
+ *
+ *  `published` is the remote's head as read here, only when the check passed:
+ *  what it reaches is on the forge already. Never a tracking ref, which may be
+ *  stale and name commits the remote no longer has. */
 async function checkRemoteBranch(
   repo: string, transport: GitTransport, url: string, remote: string, branch: string, head: string, dryRun = false,
-): Promise<PrCheck> {
+): Promise<{ check: PrCheck; published: string | null }> {
+  const failed = (detail: string) => ({ check: { name: 'remote_branch', ok: false, detail } as PrCheck, published: null });
+  const passed = (detail: string, published: string | null) => ({ check: { name: 'remote_branch', ok: true, detail } as PrCheck, published });
+  const moved = `${branch} moved on the remote: merge it into the local branch first (it is never overwritten)`;
   const read = await transport.remoteBranchSha(url, branch);
-  if (!read.ok) return { name: 'remote_branch', ok: false, detail: `cannot read ${branch} on the remote: ${read.reason}` };
-  if (read.sha === null) return { name: 'remote_branch', ok: true, detail: `${branch} is not on the remote yet` };
-  if (read.sha === head) return { name: 'remote_branch', ok: true, detail: `${branch} is already pushed at this commit` };
+  if (!read.ok) return failed(`cannot read ${branch} on the remote: ${read.reason}`);
+  if (read.sha === null) return passed(`${branch} is not on the remote yet`, null);
+  if (read.sha === head) return passed(`${branch} is already pushed at this commit`, read.sha);
   if (!(await refSha(repo, read.sha))) {
     // Every ancestor of the local head is in the repository: a remote commit
     // it lacks cannot be one, so the preview knows the answer without a fetch.
-    if (dryRun) {
-      return {
-        name: 'remote_branch',
-        ok: false,
-        detail: `${branch} moved on the remote: merge it into the local branch first (it is never overwritten)`,
-      };
-    }
+    if (dryRun) return failed(moved);
     const fetched = await transport.fetchBranch(url, branch, `refs/remotes/${remote}/${branch}`);
-    if (!fetched.ok) return { name: 'remote_branch', ok: false, detail: `cannot fetch ${branch} from the remote: ${fetched.reason}` };
+    if (!fetched.ok) return failed(`cannot fetch ${branch} from the remote: ${fetched.reason}`);
   }
   return (await isAncestor(repo, read.sha, head))
-    ? { name: 'remote_branch', ok: true, detail: `the push moves ${branch} forward` }
-    : {
-        name: 'remote_branch',
-        ok: false,
-        detail: `${branch} moved on the remote: merge it into the local branch first (it is never overwritten)`,
-      };
+    ? passed(`the push moves ${branch} forward`, read.sha)
+    : failed(moved);
 }
 
 export type PrChecksInput = {
@@ -541,7 +543,7 @@ export async function runPrChecks(input: PrChecksInput): Promise<{ checks: PrChe
     checks.push(text());
   } else {
     const range = `${target}..${head}`;
-    const [expectedIdentity, commits, privatePathsCheck, publicTreeCheck, remoteBranchCheck] = await Promise.all([
+    const [expectedIdentity, commits, privatePathsCheck, publicTreeCheck, remoteBranch] = await Promise.all([
       repositoryIdentity(repo),
       readBranchCommits(repo, range),
       checkPrivatePaths(repo, `${target}...${head}`),
@@ -553,12 +555,18 @@ export async function runPrChecks(input: PrChecksInput): Promise<{ checks: PrChe
     checks.push(commits && commits.length > 0
       ? { name: 'commits', ok: true, detail: `${commits.length} commit(s) beyond ${row.remote}/${row.target}` }
       : { name: 'commits', ok: false, detail: commits ? `${branch} brings nothing beyond ${row.remote}/${row.target}` : 'cannot count the commits of the branch' });
-    checks.push(checkIdentity(expectedIdentity, commits));
+    // What an open pull request already holds is published, a person's commits
+    // included (made on the forge's site, "Update branch"): refusing them would
+    // protect nothing and end every later push. Identity is then asked of what
+    // this push would add, a local merge of those commits included.
+    const published = row.state === 'open' ? remoteBranch.published : null;
+    const identityCommits = published ? await readBranchCommits(repo, range, `^${published}`) : commits;
+    checks.push(checkIdentity(expectedIdentity, identityCommits, published !== null));
     checks.push(checkMessages(commits, chainIds));
     checks.push(text());
     checks.push(privatePathsCheck);
     checks.push(publicTreeCheck);
-    checks.push(remoteBranchCheck);
+    checks.push(remoteBranch.check);
   }
   return { checks, head };
 }

@@ -19,7 +19,7 @@ import { dbApi } from './db.js';
 import { agentDir } from './paths.js';
 import type { Forge, GitTransport } from './host/forge.js';
 import type { GhLoginOutcome } from './host/gh.js';
-import { leakProblems, openPullRequest, type PrOpenDeps, type PublicTreeOutcome } from './pr-open.js';
+import { leakProblems, openPullRequest, pushIntegrationUpdate, type PrOpenDeps, type PublicTreeOutcome } from './pr-open.js';
 import { withoutClosingKeywords } from './issue-closing.js';
 import { updateProjectIntegration } from './project-integration.js';
 
@@ -252,6 +252,97 @@ test('a commit by another identity than the repository\'s: refused, never rewrit
   git(f.repo, 'checkout', '-q', 'main');
   assert.deepEqual(failedChecks(await openPullRequest({ target: 'task', id: f.taskId, ...REQUEST }, deps(f.repo))), ['commit_identity']);
   assert.equal(git(f.repo, 'rev-parse', f.branch), tip, 'the branch is left as it was');
+  assert.deepEqual(calls.push, []);
+});
+
+/** A commit on the branch by someone else than the repository's identity. */
+function foreignCommit(repo: string, branch: string, message = 'fix(x): suggestion'): string {
+  git(repo, 'checkout', '-q', branch);
+  execFileSync('git', ['-c', 'user.name=Someone', '-c', 'user.email=someone@else.test', 'commit', '-q', '--allow-empty', '-m', message], { cwd: repo });
+  const sha = git(repo, 'rev-parse', 'HEAD');
+  git(repo, 'checkout', '-q', 'main');
+  return sha;
+}
+
+function ownCommit(repo: string, branch: string, file: string): string {
+  git(repo, 'checkout', '-q', branch);
+  const sha = commit(repo, file, 'fix(x): address the comments');
+  git(repo, 'checkout', '-q', 'main');
+  return sha;
+}
+
+/** A job whose pull request is open, and its row. */
+async function openedFixture(): Promise<Fixture & { row: () => NonNullable<ReturnType<typeof dbApi.getIntegrationById>> }> {
+  const f = fixture();
+  remoteSha = null;
+  const out = await openPullRequest({ target: 'task', id: f.taskId, ...REQUEST }, deps(f.repo));
+  assert.ok(out.ok, JSON.stringify(out));
+  calls.push.length = 0;
+  return { ...f, row: () => dbApi.getIntegrationById(f.integrationId)! };
+}
+
+function refusedUpdate(out: Awaited<ReturnType<typeof pushIntegrationUpdate>>): string[] {
+  assert.equal(out.ok, false, JSON.stringify(out));
+  return out.ok ? [] : (out.checks ?? []).filter((c) => !c.ok).map((c) => c.name);
+}
+
+test('open pull request: someone else\'s commit already on it does not stop the next push', async () => {
+  const f = await openedFixture();
+  remoteSha = foreignCommit(f.repo, f.branch);
+  const head = ownCommit(f.repo, f.branch, 'src/y.ts');
+  const out = await pushIntegrationUpdate(f.row(), [], deps(f.repo));
+  assert.ok(out.ok && out.pushed, JSON.stringify(out));
+  assert.equal(out.head_sha, head);
+  assert.deepEqual(calls.push, [`${REMOTE_URL} ${f.branch}`]);
+});
+
+test('open pull request: someone else\'s commit only local is still refused', async () => {
+  const f = await openedFixture();
+  remoteSha = git(f.repo, 'rev-parse', f.branch);
+  foreignCommit(f.repo, f.branch);
+  assert.deepEqual(refusedUpdate(await pushIntegrationUpdate(f.row(), [], deps(f.repo))), ['commit_identity']);
+  assert.deepEqual(calls.push, []);
+});
+
+test('open pull request: a local merge of the remote commits carries the repository\'s identity', async () => {
+  for (const foreignMerge of [false, true]) {
+    const f = await openedFixture();
+    git(f.repo, 'branch', 'on-forge', f.branch);
+    remoteSha = foreignCommit(f.repo, 'on-forge');
+    ownCommit(f.repo, f.branch, 'src/y.ts');
+    git(f.repo, 'checkout', '-q', f.branch);
+    const as = foreignMerge ? ['-c', 'user.name=Someone', '-c', 'user.email=someone@else.test'] : [];
+    git(f.repo, ...as, 'merge', '-q', '--no-ff', '--no-edit', 'on-forge');
+    git(f.repo, 'checkout', '-q', 'main');
+    const out = await pushIntegrationUpdate(f.row(), [], deps(f.repo));
+    if (foreignMerge) assert.deepEqual(refusedUpdate(out), ['commit_identity']);
+    else assert.ok(out.ok && out.pushed, JSON.stringify(out));
+  }
+});
+
+test('open pull request: an unreadable remote head keeps the check on every commit', async () => {
+  const f = await openedFixture();
+  foreignCommit(f.repo, f.branch);
+  // A tracking ref that says the commit is published counts for nothing.
+  git(f.repo, 'update-ref', `refs/remotes/origin/${f.branch}`, f.branch);
+  const d = deps(f.repo);
+  const base = d.transport!(f.repo);
+  d.transport = () => ({ ...base, remoteBranchSha: async () => ({ ok: false, reason: 'offline' }) });
+  assert.deepEqual(refusedUpdate(await pushIntegrationUpdate(f.row(), [], d)), ['commit_identity', 'remote_branch']);
+  assert.deepEqual(calls.push, []);
+});
+
+test('open pull request whose branch is gone from the remote: every commit is checked', async () => {
+  const f = await openedFixture();
+  foreignCommit(f.repo, f.branch);
+  remoteSha = null;
+  assert.deepEqual(refusedUpdate(await pushIntegrationUpdate(f.row(), [], deps(f.repo))), ['commit_identity']);
+});
+
+test('first opening: someone else\'s commit is refused even when already on the remote', async () => {
+  const f = fixture();
+  remoteSha = foreignCommit(f.repo, f.branch);
+  assert.deepEqual(failedChecks(await openPullRequest({ target: 'task', id: f.taskId, ...REQUEST }, deps(f.repo))), ['commit_identity']);
   assert.deepEqual(calls.push, []);
 });
 
