@@ -2667,6 +2667,19 @@ BEGIN
   END WHERE id = NEW.id;
 END;
 `);
+// Which daemon process reserved the task and has not linked it to a mission yet.
+// The reservation is otherwise indistinguishable from an IN_PROGRESS set by a
+// person or an external board, so a daemon stopped in between left it there for
+// ever. A trigger clears the mark whenever the task leaves IN_PROGRESS, so no
+// status writer can leave a stale one behind.
+if (!taskCols.includes('dispatch_claim')) db.exec(`ALTER TABLE tasks ADD COLUMN dispatch_claim TEXT`);
+db.exec(`
+CREATE TRIGGER IF NOT EXISTS tasks_dispatch_claim_clear AFTER UPDATE OF status ON tasks
+WHEN NEW.status != 'IN_PROGRESS' AND NEW.dispatch_claim IS NOT NULL
+BEGIN
+  UPDATE tasks SET dispatch_claim = NULL WHERE id = NEW.id;
+END;
+`);
 // Task the orchestrator created in reaction to another (review, merge, doc,
 // repair iteration): the start of such a follow-up is not announced.
 if (!taskCols.includes('parent_task_id')) db.exec(`ALTER TABLE tasks ADD COLUMN parent_task_id TEXT`);
@@ -3489,6 +3502,8 @@ export type TaskRow = {
   started_at: number | null;
   /** Last status change (see migration). */
   status_changed_at: number | null;
+  /** Daemon process holding an unfinished launch (see migration). NULL = none. */
+  dispatch_claim?: string | null;
   /** Task this one follows, when the orchestrator created it (see migration). */
   parent_task_id: string | null;
   /** Step of its chain's pipeline the daemon created it for (see migration). */
@@ -4235,13 +4250,28 @@ const updateTaskStatusStmt = db.prepare(
 // business reason would stay labelled "mission killed" even though it ran. System
 const assignTaskMissionStmt = db.prepare(
   `UPDATE tasks SET status = 'IN_PROGRESS', mission_id = ?, updated_at = ?,
-                    interrupted_reason = NULL
+                    interrupted_reason = NULL, dispatch_claim = NULL
    WHERE id = ?`,
 );
 // The dispatcher's reservation, taken before the mission exists: only one pass
 // moves a task out of PENDING, whatever snapshot of the queue it read (TODO #1263).
 const claimTaskForDispatchStmt = db.prepare(
-  `UPDATE tasks SET status = 'IN_PROGRESS', updated_at = ? WHERE id = ? AND status = 'PENDING'`,
+  `UPDATE tasks SET status = 'IN_PROGRESS', dispatch_claim = ?, updated_at = ?
+   WHERE id = ? AND status = 'PENDING'`,
+);
+/** Marks the reservations of this process, apart from those a stopped one left. */
+let dispatchProcess: string = randomUUID();
+const listAbandonedClaimsStmt = db.prepare(
+  `SELECT * FROM tasks WHERE status = 'IN_PROGRESS' AND mirror = 0
+     AND dispatch_claim IS NOT NULL AND dispatch_claim != ?`,
+);
+// `spawnAgent` creates the mission before the task points at it: its source meta
+// is then the only link between the two.
+const dispatchedMissionStmt = db.prepare(
+  `SELECT id FROM missions
+   WHERE source_channel = 'dispatcher' AND started_at >= ?
+     AND CASE WHEN json_valid(source_meta) THEN json_extract(source_meta, '$.task_id') END = ?
+   ORDER BY started_at DESC LIMIT 1`,
 );
 // Undoes a reservation whose launch failed, and nothing else: a task someone
 // moved, or that got its mission meanwhile, keeps what they wrote.
@@ -7221,7 +7251,19 @@ export const dbApi = {
   claimTaskForDispatch(id: string): TaskRow | null {
     const prev = getTaskStmt.get(id) as TaskRow | undefined;
     if (!prev) return null;
-    return claimTaskForDispatchStmt.run(Date.now(), id).changes === 1 ? prev : null;
+    return claimTaskForDispatchStmt.run(dispatchProcess, Date.now(), id).changes === 1 ? prev : null;
+  },
+  /** Reservations taken by a daemon process that is gone. */
+  listAbandonedClaims(): TaskRow[] {
+    return listAbandonedClaimsStmt.all(dispatchProcess) as TaskRow[];
+  },
+  /** The mission the dispatcher launched for a task at or after `since`, linked to it or not. */
+  findDispatchedMission(taskId: string, since: number): string | null {
+    return (dispatchedMissionStmt.get(since, taskId) as { id: string } | undefined)?.id ?? null;
+  },
+  /** Tests only: what a daemon stop leaves behind, reservations owned by no living process. */
+  forgetDispatchProcessForTest(): void {
+    dispatchProcess = randomUUID();
   },
   /** Gives back a reservation whose mission never started. */
   releaseTaskClaim(claimed: TaskRow): boolean {

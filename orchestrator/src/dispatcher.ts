@@ -3133,6 +3133,71 @@ export function watchMissionComplete(): () => void {
 }
 
 /**
+ * The link a launch makes, for a mission whose daemon stopped before making it.
+ * A root's first start freezes its chain's definition, so it is read and judged
+ * here as a launch does (`pendingRootOf`): the stored row alone would miss the
+ * project's adjustment, and a chore root would get no copy at all.
+ *
+ * False when the definition no longer passes: the task is BLOCKED with nothing
+ * frozen, so a retry reads the pipeline again, rather than letting the chain
+ * continue on steps nobody chose.
+ */
+function linkAbandonedMission(task: TaskRow, missionId: string): boolean {
+  const pending = pendingRootOf(task);
+  if (pending && 'unresolvedPipelineId' in pending) {
+    blockIfPipelineUnresolved(task, pending.unresolvedPipelineId, pending.templateStep, pending.adjustmentProject);
+    return false;
+  }
+  const definition = pending?.definition ?? null;
+  if (definition && blockIfPipelineDenied(task, definition)) return false;
+  if (definition && !definition.builtin && blockIfRunnersNotDelegated(task, definition.steps)) return false;
+  dbApi.assignTaskMission(task.id, missionId, undefined, definition);
+  return true;
+}
+
+/**
+ * Settles the launches a stopped daemon left half done: the task was reserved
+ * (PENDING → IN_PROGRESS) and never linked to its mission. A reservation of
+ * this process, and an IN_PROGRESS set by anyone else, carry no such mark and
+ * are left alone.
+ *
+ * The mission may exist, `spawnAgent` creates it first. It is then linked, so
+ * `reconcileOrphanedTasks` judges it like any other; one still running (a
+ * remote session reattached at boot) keeps its task, and nothing is launched
+ * beside it. With no mission, nothing ran: a system death, under the same
+ * requeue budget as any other.
+ *
+ * Boot only, before `reconcileOrphanedTasks`.
+ */
+export function reclaimAbandonedDispatches(): void {
+  for (const task of dbApi.listAbandonedClaims()) {
+    // The status changed when the task was reserved: an older mission belongs to an earlier run.
+    const missionId = dbApi.findDispatchedMission(task.id, task.status_changed_at ?? 0);
+    if (missionId) {
+      // Recorded either way: a task blocked below still names what ran for it.
+      const lineage = taskOrchestrator(task, missionId);
+      dbApi.setMissionLineage(missionId, {
+        parentMissionId: lineage.missionId,
+        parentAgent: lineage.agent,
+        taskId: task.id,
+      });
+      if (linkAbandonedMission(task, missionId)) {
+        console.log(`[dispatcher] reconcile: task ${task.id} linked to mission ${missionId.slice(0, 8)}, launched just before the daemon stopped`);
+      }
+      continue;
+    }
+    const outcome = dbApi.setTaskInterrupted(
+      task.id,
+      'crash',
+      `${describeInterruption('crash')} The daemon stopped before the task's mission was launched.`,
+      null,
+      interruptionMessage('crash'),
+    );
+    reportInterruptionOutcome(task, 'crash', outcome, 'reconcile, daemon stopped before the launch');
+  }
+}
+
+/**
  * Reconciles orphaned tasks at boot: an IN_PROGRESS task whose mission is
  * no longer alive (failed/completed) was never transitioned. Historical
  * cause: the zombie sweep (markZombiesAsFailed) published
@@ -3166,7 +3231,8 @@ export async function reconcileOrphanedTasks(graceMs = 0): Promise<void> {
    *  series that lost ten tasks to the same outage. */
   const outages = new Map<string, { reason: string; pilotMissionId: string | null }>();
   for (const t of dbApi.listTasks('IN_PROGRESS')) {
-    if (!t.mission_id) continue;
+    // Reserved, not linked yet: `mission_id` is still the previous run's, which says nothing of this one.
+    if (!t.mission_id || t.dispatch_claim) continue;
     const m = dbApi.getMission(t.mission_id);
     if (graceMs > 0 && (m?.ended_at ?? 0) > cutoff) continue;
     if (!m) continue;
