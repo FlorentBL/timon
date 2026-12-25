@@ -1,7 +1,7 @@
 {
   "machineReadiness": {
     "title": "Ce qui marche sur cette machine",
-    "why": "Uniquement ce qui dépend de cette machine, tel que `timon doctor` le rapporte. Les modules que vous avez désactivés ou que votre licence n’inclut pas sont sur la page Plugins.",
+    "why": "Seulement ce que cette machine permet, comme le rapporte timon doctor. Un module désactivé ou non inclus dans votre licence peut aussi y figurer. La page Plugins indique s’il est activé.",
     "checking": "Vérification de la machine…",
     "works": "Fonctionne",
     "limited": "Fonctionne avec des limites",
