@@ -16,6 +16,7 @@ process.env.TIMON_RESOURCE_GUARD_ENABLED = '0';
 const { dbApi } = await import('./db.js');
 const { agentDir } = await import('./paths.js');
 const { loadConfig } = await import('./agent-config.js');
+const { deleteAgent, renameAgent } = await import('./agent.js');
 const { issueMissionApiToken } = await import('./users/api-tokens.js');
 const { createDaemonAuthMiddleware } = await import('./plugins-bundled/http/auth.js');
 const { registerRoutes: missions } = await import('./plugins-bundled/missions/routes.js');
@@ -227,6 +228,47 @@ test('the list is written by the operator only, validated, and resettable', asyn
   assert.equal(reset.status, 200);
   assert.equal(loadConfig('lead').orchestrates, undefined);
   assert.equal((await delegate(caller('lead'), 'lead.sub')).status, 201);
+});
+
+test('"$subtree" is stored with the names, covers later subordinates and cannot be widened by its holder', async () => {
+  const add = (name: string, config: Record<string, unknown>) => {
+    mkdirSync(agentDir(name), { recursive: true });
+    writeFileSync(join(agentDir(name), 'system-prompt.md'), 'test');
+    writeFileSync(join(agentDir(name), 'config.json'), JSON.stringify({ cwd: process.env.TIMON_HOME, ...config }));
+  };
+  add('captain', {});
+  add('captain.first', { reports_to: 'captain' });
+  add('shared', {});
+  add('shared.sub', { reports_to: 'shared' });
+
+  const saved = await call('PUT', '/api/agents/captain/orchestrates', { orchestrates: ['Shared', '$subtree', 'captain', '$subtree'] }, OPERATOR);
+  assert.equal(saved.status, 200);
+  assert.deepEqual(loadConfig('captain').orchestrates, ['$subtree', 'shared']);
+  assert.deepEqual(((await saved.json()) as { effective_orchestrates: string[] }).effective_orchestrates.sort(), ['captain.first', 'shared']);
+
+  const captain = caller('captain');
+  add('captain.later', { reports_to: 'captain.first' });
+  assert.equal((await delegate(captain, 'captain.later')).status, 201);
+  assert.equal((await delegate(captain, 'shared')).status, 201);
+  assert.equal((await delegate(captain, 'outsider')).status, 403);
+
+  // Adopting a named agent would bring the agents below it into the list.
+  const adopt = await call('PATCH', '/api/agents/shared/config', { reports_to: 'captain' }, captain.bearer);
+  assert.equal(adopt.status, 403);
+  assert.equal(loadConfig('shared').reports_to, undefined);
+  const upsert = await call('POST', '/api/agents', { name: 'shared', system_prompt: 'x', config: { reports_to: 'captain.first' } }, captain.bearer);
+  assert.equal(upsert.status, 403);
+  assert.equal((await delegate(captain, 'shared.sub')).status, 403);
+  // Moving an agent inside its own tree stays allowed, and so is the operator.
+  assert.equal((await call('PATCH', '/api/agents/captain.later/config', { reports_to: 'captain' }, captain.bearer)).status, 200);
+  assert.equal((await call('PATCH', '/api/agents/shared/config', { reports_to: 'captain' }, OPERATOR)).status, 200);
+  assert.equal((await delegate(captain, 'shared.sub')).status, 201);
+
+  // The token is not an agent name: the list survives the rename and deletion of the named agents.
+  assert.equal(renameAgent('shared', 'common').ok, true);
+  assert.deepEqual(loadConfig('captain').orchestrates, ['$subtree', 'common']);
+  deleteAgent('common', { purge: true });
+  assert.deepEqual(loadConfig('captain').orchestrates, ['$subtree']);
 });
 
 test('the mission credential decides the identity: no header, or a forged one, changes nothing', async () => {

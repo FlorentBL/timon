@@ -8,7 +8,9 @@
  *
  * Effective list, first match wins:
  *   1. `orchestrates` in the agent's config (`'*'` or an explicit list, `[]` =
- *      nobody) — set by the operator only, see `PROTECTED_CONFIG_KEYS`;
+ *      nobody) — set by the operator only, see `PROTECTED_CONFIG_KEYS`. In a
+ *      list, `SUBTREE_TOKEN` stands for the agents of rule 3, on top of the
+ *      names;
  *   2. the main agent, and any agent that is an orchestrator (the `orchestrator`
  *      flag, or the `orchestrator` role — `getAgent` already treats both as
  *      one): everybody. This is what every install had before the list existed;
@@ -19,7 +21,14 @@
 import { z } from 'zod';
 import type { AgentConfig } from './agent-config.js';
 
-/** Config shape of `orchestrates`: a list of agent names, or `'*'`. */
+/**
+ * List entry that expands, at resolution time, to the agents below the holder
+ * through `reports_to`, so a subordinate added later needs no edit of the list.
+ * `$` is outside `AGENT_NAME_RE`: no agent can carry this name.
+ */
+export const SUBTREE_TOKEN = '$subtree';
+
+/** Config shape of `orchestrates`: a list of agent names (or `SUBTREE_TOKEN`), or `'*'`. */
 export const orchestratesSchema = z.union([
   z.literal('*'),
   z.array(z.string().trim().min(1).max(200)).max(500),
@@ -114,6 +123,10 @@ function resolveWith(
     const known = index?.known ?? new Map(roster.map((a) => [key(a.name), a.name]));
     const names = new Set<string>();
     for (const n of parsed.data) {
+      if (n === SUBTREE_TOKEN) {
+        for (const below of subtree(agent, roster, index?.children)) names.add(below);
+        continue;
+      }
       const canonical = known.get(key(n));
       if (canonical && key(canonical) !== key(agent.name)) names.add(canonical);
     }
@@ -143,6 +156,44 @@ export function mayDelegate(
   return effective.orchestrates === '*' || effective.orchestrates.some((n) => key(n) === key(target));
 }
 
+function holdsSubtreeToken(orchestrates: unknown): boolean {
+  const parsed = orchestratesSchema.safeParse(orchestrates);
+  return parsed.success && parsed.data !== '*' && parsed.data.includes(SUBTREE_TOKEN);
+}
+
+/**
+ * With `SUBTREE_TOKEN`, a reporting line grants delegation rights even to a
+ * list set by hand: moving `target` under `next` hands it, and everything below
+ * it, to every holder above `next`. Why `caller` (an agent) may not make that
+ * move, or `null`: nobody adds to its own list, nor gives another a right it
+ * does not hold itself. Lists without the token are not concerned.
+ */
+export function subtreeGainRefusal(
+  caller: string,
+  target: string,
+  next: string | null,
+  roster: readonly OrchestrationAgent[],
+  main: string | null,
+): string | null {
+  const moved = roster.map((a) => (key(a.name) === key(target) ? { ...a, reports_to: next } : a));
+  const childrenBefore = childrenOf(roster);
+  const childrenAfter = childrenOf(moved);
+  for (const holder of roster) {
+    if (!holdsSubtreeToken(holder.orchestrates)) continue;
+    const before = new Set(subtree(holder, roster, childrenBefore).map(key));
+    const gained = subtree(holder, moved, childrenAfter).filter((n) => !before.has(key(n)));
+    if (gained.length === 0) continue;
+    if (key(holder.name) === key(caller)) {
+      return `an agent cannot add to its own "${SUBTREE_TOKEN}" (${nameList(gained)}): an operator can`;
+    }
+    const beyond = gained.filter((n) => !mayDelegate(caller, n, roster, main));
+    if (beyond.length) {
+      return `"${holder.name}" would gain ${nameList(beyond)} through "${SUBTREE_TOKEN}", which "${caller}" does not orchestrate`;
+    }
+  }
+  return null;
+}
+
 /** Names shown in a refusal: enough to recognise the list, never a wall of 500. */
 function nameList(names: readonly string[]): string {
   if (names.length === 0) return 'nobody';
@@ -167,6 +218,10 @@ export function explainRefusal(
   if (!effective || effective.orchestrates === '*') return '';
   const agent = roster.find((a) => key(a.name) === key(caller))!;
   const below = subtree(agent, roster).some((n) => key(n) === key(target));
+  if (effective.source === 'explicit' && holdsSubtreeToken(agent.orchestrates)) {
+    return `: its "orchestrates" list covers the agents that report to it plus the names added by hand (${nameList(effective.orchestrates)}),`
+      + ` and "${target}" is neither. An operator can add "${target}" to that list or set its reports_to (agent editor, Orchestration tab)`;
+  }
   if (effective.source === 'explicit') {
     return `: its explicit "orchestrates" list (${nameList(effective.orchestrates)}) replaces the reports_to tree`
       + `${below ? `, so "${target}" is excluded even though it reports to "${caller}"` : ''}`

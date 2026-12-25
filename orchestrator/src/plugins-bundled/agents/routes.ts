@@ -48,7 +48,7 @@ import { buildInjections } from '../../prompt-injections.js';
 import { chooseMainAgent, mainAgentName, mainSeatRemovalRefusal, mainSeatState, renameAgentKeepingSeat } from '../../main-agent.js';
 import { missionLiveness, type MissionLiveness } from '../../mission-liveness.js';
 import { checkReportsTo, patchDropsReportsTo } from '../../reports-to.js';
-import { orchestratesSchema, mayDelegate } from '../../agent-orchestration.js';
+import { orchestratesSchema, mayDelegate, subtreeGainRefusal, SUBTREE_TOKEN } from '../../agent-orchestration.js';
 import { delegatingAgent, effectiveOrchestration, UNKNOWN_CALLER } from '../../delegation-guard.js';
 import { auditActor, auditRequest } from '../../users/audit-actor.js';
 import { agentTrashEnabled, agentTrashRetentionDays, getAgentTrashEntry, isAgentTrashId, listAgentTrash, purgeAgentTrashEntry, readTrashedAgentConfig, trashedAgentSkills } from '../../agent-trash.js';
@@ -458,7 +458,7 @@ function reparentRefusal(req: express.Request, target: string, next: string | nu
   if (canonicalAgentName(caller) === canonicalAgentName(target)) return 'an agent cannot change its own reporting line';
   if (!mayDelegate(caller, target, roster, main)) return `agent "${caller}" does not orchestrate "${target}"`;
   if (next !== null && !mayDelegate(caller, next, roster, main)) return `agent "${caller}" does not orchestrate "${next}"`;
-  return null;
+  return subtreeGainRefusal(caller, target, next, roster, main);
 }
 
 /** The mission whose token made this request, or null (a person, the CLI outside a mission). */
@@ -1070,12 +1070,16 @@ export function registerRoutes(app: express.IRouter): void {
         return;
       }
       if (parsed.data !== '*') {
-        const unknown = parsed.data.filter((n) => !getAgent(canonicalAgentName(n)));
+        const named = parsed.data.filter((n) => n !== SUBTREE_TOKEN);
+        const unknown = named.filter((n) => !getAgent(canonicalAgentName(n)));
         if (unknown.length) {
           res.status(400).json(apiError('orchestrates_unknown_agents', `orchestrates: unknown agent(s) ${unknown.join(', ')}`, { agents: unknown.join(', ') }));
           return;
         }
-        next = [...new Set(parsed.data.map((n) => canonicalAgentName(n)))].filter((n) => n !== name);
+        next = [
+          ...(named.length < parsed.data.length ? [SUBTREE_TOKEN] : []),
+          ...new Set(named.map((n) => canonicalAgentName(n))),
+        ].filter((n) => n !== name);
       } else next = '*';
     }
     setAgentOrchestrates(name, next);
