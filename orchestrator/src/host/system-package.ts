@@ -64,8 +64,13 @@ const APT_GET = '/usr/bin/apt-get';
 const DPKG = '/usr/bin/dpkg';
 const MAC_INSTALLER = '/usr/sbin/installer';
 
-/** What sudo says when it would need a password and was told not to ask (`-n`), across versions. */
-const SUDO_NEEDS_PASSWORD = /a password is required|a terminal is required|no tty present|askpass/i;
+/**
+ * What sudo says when it would need a password and was told not to ask (`-n`),
+ * across versions and implementations: sudo-rs, the default sudo of Ubuntu
+ * since 25.10, says "interactive authentication is required". Both translate
+ * these sentences, so this only matches the output of `commandEnv`'s C locale.
+ */
+const SUDO_NEEDS_PASSWORD = /a password is required|a terminal is required|interactive authentication is required|no tty present|askpass/i;
 
 /** POSIX single quotes: the text a person pastes in a shell. Never executed by Timon. */
 export function shellQuote(value: string): string {
@@ -145,6 +150,16 @@ function aptArgs({ file, args }: SystemCommand): string[] | undefined {
 const APT_DEPENDENCY_ERROR = /\b(?:unmet dependencies|unsatisfied dependencies|not installable|Depends:.*not going to be installed)\b/i;
 const OUTPUT_MAX = 16 * 1024;
 
+/**
+ * The C locale wherever Timon reads what a command says: apt's dependency
+ * errors, and `sudo -n`, which answers in the system's language otherwise.
+ * A sudo that prompts in a terminal keeps the person's language.
+ */
+export function commandEnv(command: SystemCommand, env: NodeJS.ProcessEnv = process.env): NodeJS.ProcessEnv {
+  const parsed = aptArgs(command) !== undefined || (command.file === SUDO && command.args[0] === '-n');
+  return parsed ? { ...env, LC_ALL: 'C' } : env;
+}
+
 export function runSystemCommand(command: SystemCommand, interactive: boolean): Promise<CommandResult> {
   return new Promise((resolve) => {
     // apt can put the dependency list on stdout and only a generic error on
@@ -155,7 +170,7 @@ export function runSystemCommand(command: SystemCommand, interactive: boolean): 
     let stderr = '';
     const child = spawn(command.file, command.args, {
       stdio: [terminal, apt ? 'pipe' : terminal, interactive && !apt ? 'inherit' : 'pipe'],
-      env: apt ? { ...process.env, LC_ALL: 'C' } : process.env,
+      env: commandEnv(command),
       windowsHide: true,
     });
     if (interactive) {
