@@ -89,6 +89,14 @@
     "task_blocked": {
       "title": "{title, select, none {Task bloquée ({taskId})} other {Task bloquée : {title}}}"
     },
+    "project_budget_warning": {
+      "title": "Budget de tokens à 80 % : {project}",
+      "body": "{used, number} sur {budget, number} tokens sur {period, select, day {les 24 dernières heures} other {les 7 derniers jours}}."
+    },
+    "project_budget_reached": {
+      "title": "Budget de tokens atteint : {project}",
+      "body": "{used, number} sur {budget, number} tokens sur {period, select, day {les 24 dernières heures} other {les 7 derniers jours}}. Aucune nouvelle mission de tâche ne démarre pour ce projet tant que la fenêtre ne s'est pas libérée ou que le budget n'a pas changé."
+    },
     "resource_memory_max": {
       "title": "Plafond mémoire atteint ({label})",
       "body": "Le cgroup {unit} a touché MemoryMax ({max}) {times, plural, one {# fois} other {# fois}}. Aucun processus tué par l’OOM pour l’instant, mais il ne reste aucune marge."

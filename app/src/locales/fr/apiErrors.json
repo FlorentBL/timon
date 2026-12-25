@@ -337,6 +337,7 @@
     "workspace_unknown": "Workspace inconnu.",
     "invalid_detail": "La requête est invalide : {detail}",
     "project_not_found": "Projet introuvable.",
+    "project_budget_invalid": "Ce budget n'est pas valide : indiquez un nombre entier de tokens supérieur à zéro et une période d'un jour ou d'une semaine.",
     "project_refused": "La modification du projet a été refusée : {detail}",
     "project_request_failed": "La requête sur le projet a échoué : {detail}",
     "project_has_agents": "Ce projet a encore {count, plural, one {# agent} other {# agents}} : choisissez de les supprimer, de les détacher ou de les déplacer.",

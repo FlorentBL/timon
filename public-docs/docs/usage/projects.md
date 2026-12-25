@@ -24,7 +24,7 @@ Its head shows the project's logo, its name, its workspace and when it was last 
 - **To do**: one line per thing that waits for you (containers stopped, commits to push, commands waiting for your decision, a repository never published, the code index watcher stopped or never built), each with its action as a button on the right. Only what waits for you is coloured: amber for what can wait a little, red for what is broken. Then **Missions in progress**, the missions the project's agents are running, each opening its conversation.
 - **Git**: the project's git line, the same as on its card: the branch, what is left to push, and its buttons (**Push**, **Publish** to create the remote repository, **git fetch**, open the remote's page). Left out when the folder is not a git repository.
 - **Services**: the project's other lines, the same as on its card: the Docker containers (start, restart, stop, open their address), the code index while its module is on, and the lines plugins add (a CI, for example).
-- **Usage**: the tokens the project's missions consumed over the last 7 days, one line per backend and account, with input and output apart. Tokens served from the backend's prompt cache, when it reports them, are shown as **cached**, not added to the input. The menu at the right of the label changes the period (24 hours, 7 days or 30 days). Left out while the project consumed nothing in the last 7 days.
+- **Usage**: the tokens the project's missions consumed over the last 7 days, one line per backend and account, with input and output apart. Tokens served from the backend's prompt cache, when it reports them, are shown as **cached**, not added to the input. The menu at the right of the label changes the period (24 hours, 7 days or 30 days). Below it, **Token budget** shows the project's cap and what it consumed against it; its button sets, changes or removes it (see [Token budget](#token-budget)).
 - **Integrations**: the settings plugins add to the project.
 
 To create a project, use **New project**: the same form opens, empty, on the name (the slug follows it until you edit it). The name and the slug are required. Fill in what you need, then click **Create the project**: a slug already used by another project, or a missing name, is shown under its field. The panel then stays open on the new project's form, which saves each change by itself from then on.
@@ -57,6 +57,26 @@ timon project usage PROJECT_SLUG --since 24h --json
 ```
 
 `--since` takes a duration (`30m`, `12h`, `7d`, `2w`), a date or an epoch in milliseconds, and defaults to 7 days. The figure adds up the turns of the missions that ran the project's tasks; a conversation opened outside the project's Kanban is not counted. Codex reports its tokens cumulatively for a session, so Timon counts the difference between two turns of the same session, not their sum. Codex turns recorded before this version are counted as reported, so a period that reaches back before the update can overstate them. Cache tokens are listed apart. It is a count of tokens, not a share of your subscription's quota.
+
+## Token budget
+
+A project can have an optional budget: a number of tokens over a rolling day (the last 24 hours) or week (the last 7 days). Without one, nothing changes.
+
+```bash
+timon project set-budget PROJECT_SLUG --tokens 2000000 --period week
+timon project set-budget PROJECT_SLUG            # budget, tokens used, reached or not
+timon project set-budget PROJECT_SLUG --remove
+```
+
+You can also set it on the project's panel, under **Usage**. Changing it needs the same right as the project's other settings (`projects:manage`).
+
+What counts is the figure above: **input plus output** tokens of the project's task missions, on every backend and account together. Cache tokens listed apart are not counted. Codex counts its cached prompt tokens inside its input, so a Codex turn weighs them; Claude does not.
+
+- At 80 % of the budget, Timon sends a notification.
+- At the budget, it sends another one and starts no new task mission for the project. Ready tasks stay **Pending**, and their card says why. A mission already running finishes its turn, so the total can end above the budget. A conversation you open yourself is never blocked.
+- Work resumes by itself once older turns leave the window, or when you raise or remove the budget, within a minute or so.
+
+Each notification is sent once each time the threshold is crossed, a restart of Timon included. The budget is a count of tokens: it is not a share of your subscription's quota, and there is no budget per account or per backend.
 
 To assign an existing agent to a role:
 

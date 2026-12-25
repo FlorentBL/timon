@@ -2304,6 +2304,12 @@ if (!projectCols.includes('card_timeout_ms')) db.exec(`ALTER TABLE projects ADD 
 // before the column, by the operator's daemon token or by a plugin job: such a
 // project has no owner, only the members its sharing source names.
 if (!projectCols.includes('owner_user_id')) db.exec(`ALTER TABLE projects ADD COLUMN owner_user_id TEXT`);
+// `budget_tokens` / `budget_period` = the project's optional token budget over a
+// rolling day or week (`project-budget.ts`); NULL = none. `budget_alert` = the
+// threshold already notified (0, 80, 100), so a restart does not repeat it.
+if (!projectCols.includes('budget_tokens')) db.exec(`ALTER TABLE projects ADD COLUMN budget_tokens INTEGER`);
+if (!projectCols.includes('budget_period')) db.exec(`ALTER TABLE projects ADD COLUMN budget_period TEXT`);
+if (!projectCols.includes('budget_alert')) db.exec(`ALTER TABLE projects ADD COLUMN budget_alert INTEGER`);
 
 // the UI shows them as "unknown author"
 // rather than wrongly attributing them. Web Push:
@@ -5947,6 +5953,9 @@ export type ProjectRow = {
   default_pipeline: string | null; // id of `project-default-pipeline.ts`; NULL = none
   card_timeout_ms: number | null; // `project-card-timeout.ts`; NULL = the global delay
   owner_user_id: string | null; // account that registered it; NULL = no owner (`users/project-access.ts`)
+  budget_tokens: number | null; // `project-budget.ts`; NULL = no budget
+  budget_period: string | null; // `day` or `week`
+  budget_alert: number | null; // threshold already notified
   created_at: number;
   updated_at: number;
 };
@@ -11248,13 +11257,29 @@ export const dbApi = {
     return db.prepare(`UPDATE projects SET card_timeout_ms = ?, updated_at = ? WHERE slug = ?`)
       .run(ms, Date.now(), slug).changes > 0;
   },
+  /** The one door for the token budget: `upsertProject` never writes it. A removed
+   *  budget forgets the warnings already raised. False = no such project. */
+  setProjectBudget(slug: string, tokens: number | null, period: string | null): boolean {
+    return db.prepare(
+      `UPDATE projects SET budget_tokens = ?, budget_period = ?,
+         budget_alert = CASE WHEN ? IS NULL THEN NULL ELSE budget_alert END, updated_at = ? WHERE slug = ?`,
+    ).run(tokens, period, tokens, Date.now(), slug).changes > 0;
+  },
+  setProjectBudgetAlert(slug: string, level: number): void {
+    db.prepare(`UPDATE projects SET budget_alert = ? WHERE slug = ?`).run(level, slug);
+  },
+  listProjectBudgets(): Pick<ProjectRow, 'slug' | 'budget_tokens' | 'budget_period' | 'budget_alert' | 'owner_user_id'>[] {
+    return db.prepare(
+      `SELECT slug, budget_tokens, budget_period, budget_alert, owner_user_id FROM projects WHERE budget_tokens IS NOT NULL`,
+    ).all() as Pick<ProjectRow, 'slug' | 'budget_tokens' | 'budget_period' | 'budget_alert' | 'owner_user_id'>[];
+  },
   listProjectRows(): ProjectRow[] {
     return db.prepare(`SELECT * FROM projects ORDER BY slug`).all() as ProjectRow[];
   },
   /** Partial upsert: only defined fields are written (merge with the existing). */
   upsertProject(
     slug: string,
-    fields: Partial<Omit<ProjectRow, 'slug' | 'created_at' | 'updated_at' | 'created_by' | 'integration' | 'extra_dirs' | 'default_pipeline' | 'card_timeout_ms' | 'owner_user_id'>> = {},
+    fields: Partial<Omit<ProjectRow, 'slug' | 'created_at' | 'updated_at' | 'created_by' | 'integration' | 'extra_dirs' | 'default_pipeline' | 'card_timeout_ms' | 'owner_user_id' | 'budget_tokens' | 'budget_period' | 'budget_alert'>> = {},
   ): void {
     const now = Date.now();
     const cur = this.getProjectRow(slug);

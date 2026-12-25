@@ -22,6 +22,7 @@ const { registerRoutes } = await import('./routes.js');
 const { registerProjectCardTimeoutRoutes } = await import('./card-timeout-routes.js');
 const { registerProjectExtraDirsRoutes } = await import('./extra-dirs-routes.js');
 const { registerProjectUsageRoutes } = await import('./usage-routes.js');
+const { registerProjectBudgetRoutes } = await import('./budget-routes.js');
 const { registerProjectMembershipSource } = await import('../../users/project-access.js');
 const { createDaemonAuthMiddleware } = await import('../http/auth.js');
 
@@ -56,6 +57,7 @@ async function withServer(fn: (call: Call) => Promise<void>): Promise<void> {
   registerProjectCardTimeoutRoutes(app);
   registerProjectExtraDirsRoutes(app);
   registerProjectUsageRoutes(app);
+  registerProjectBudgetRoutes(app);
   const server = app.listen(0, '127.0.0.1');
   await new Promise((r) => server.once('listening', r));
   const port = (server.address() as AddressInfo).port;
@@ -73,7 +75,7 @@ async function withServer(fn: (call: Call) => Promise<void>): Promise<void> {
   }
 }
 
-const READS = ['/meta', '/roles', '/card-timeout', '/extra-dirs', '/usage'];
+const READS = ['/meta', '/roles', '/card-timeout', '/extra-dirs', '/usage', '/budget'];
 
 /** The slugs each list route shows `who`: the project list, the poles' members, the activity. */
 async function listedBy(call: Call, who: string): Promise<{ projects: string[]; poles: string[]; activity: string[] }> {
@@ -175,6 +177,8 @@ test('Alice reads X, cannot administer it, and does not see Y', async () => {
     assert.equal(put.status, 403);
     assert.equal(put.json.code, 'project_role_denied');
     assert.equal((await call('PUT', '/api/projects/x/card-timeout', 'alice', { card_timeout_ms: 1000 })).status, 403);
+    assert.equal((await call('PUT', '/api/projects/x/budget', 'alice', { tokens: 1000, period: 'day' })).status, 403);
+    assert.equal((await call('DELETE', '/api/projects/x/budget', 'alice')).status, 403);
     assert.equal((await call('PATCH', '/api/projects/x/roles/code', 'alice', { agent: 'nobody' })).status, 403);
     assert.equal((await call('DELETE', '/api/projects/x', 'alice')).status, 403);
     assert.equal((await call('GET', '/api/projects/y/meta', 'alice')).status, 404);
@@ -202,6 +206,7 @@ test('the role decides, the account right still applies', async () => {
     const put = await call('PUT', '/api/projects/x/meta', 'bob', { name: 'Again' });
     assert.equal(put.status, 403);
     assert.equal(put.json.code, 'account_lacks_permission');
+    assert.equal((await call('PUT', '/api/projects/x/budget', 'bob', { tokens: 1000, period: 'day' })).status, 403);
     assert.equal((await call('GET', '/api/projects/x/meta', 'bob')).status, 200);
   });
   grantTestPermissions(dbApi, bob.id, ['projects:read', 'projects:manage']);

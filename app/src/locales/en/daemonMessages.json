@@ -89,6 +89,14 @@
     "task_blocked": {
       "title": "{title, select, none {Task blocked ({taskId})} other {Task blocked: {title}}}"
     },
+    "project_budget_warning": {
+      "title": "Token budget at 80%: {project}",
+      "body": "{used, number} of {budget, number} tokens over {period, select, day {the last 24 hours} other {the last 7 days}}."
+    },
+    "project_budget_reached": {
+      "title": "Token budget reached: {project}",
+      "body": "{used, number} of {budget, number} tokens over {period, select, day {the last 24 hours} other {the last 7 days}}. No new task mission starts for this project until the window frees up or the budget changes."
+    },
     "resource_memory_max": {
       "title": "Memory ceiling reached ({label})",
       "body": "Cgroup {unit} hit MemoryMax ({max}) {times, plural, one {# time} other {# times}}. No OOM kill so far, but there is no headroom left."
