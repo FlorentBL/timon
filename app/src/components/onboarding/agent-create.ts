@@ -117,7 +117,8 @@ export function sheetSkills(raw: unknown): CatalogItem[] {
 export function sheetMcp(raw: unknown): CatalogItem[] {
   const list = Array.isArray(raw) ? raw as Record<string, unknown>[] : [];
   return list
-    .filter((s) => typeof s.id === 'string' && !(typeof s.source === 'string' && OPT_OUT_MCP.has(s.source)))
+    // All of Timon already has a server of scope `all`: nothing to choose here.
+    .filter((s) => typeof s.id === 'string' && s.scope !== 'all' && !(typeof s.source === 'string' && OPT_OUT_MCP.has(s.source)))
     .map((s) => ({ id: s.id as string, label: text(s.name) ?? (s.id as string) }));
 }
 

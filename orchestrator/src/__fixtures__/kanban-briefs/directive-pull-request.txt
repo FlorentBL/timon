@@ -1,0 +1,55 @@
+
+
+## Shared dependencies — mandatory safety rule
+
+Installed package node_modules directories are shared through links to `<repo>`. The worktree isolates source code, not these dependencies. Do NOT run `npm ci`, `npm install`, `npm rebuild` or `electron-rebuild` in this worktree: they can erase or overwrite the live repository's dependencies and stop the daemon and running missions. This overrides generic installation advice. Run typechecks and tests from each package with its local tools: its own `typecheck` and `test` scripts when it has them (`npm run typecheck`, `npm test`), because their pre-steps generate files git ignores, which a fresh worktree does not have; otherwise its local tsc (`npx tsc --noEmit`). Never use a global TypeScript compiler. If dependencies are missing, report the missing prerequisite instead of installing them.
+
+## Your task: open the job's pull request
+
+This `merge` task merges no task branch. The job's work is already in its integration branch `feat/exporter`, which reaches `origin/main` through a pull request. The daemon pushes the branch and opens the pull request; you never `git push`, never run `gh`, never merge into `main`, never force.
+
+You have YOUR worktree: `<merger-worktree>` (branch `timon/merge/<prTask>`, on `feat/exporter`). The main repo (`<repo>`) has ONE working directory shared by every agent: run no command that writes there except the single move of step 2.
+
+1. **Bring the target in**, if it moved, in your worktree:
+
+```bash
+git fetch --no-tags origin main
+git merge --no-edit -m "merge: bring origin/main into the task branch" origin/main
+```
+
+   If the fetch fails, go on with the ref as it is: the daemon fetches it again before opening. Resolve a conflict here (`git commit --no-edit` keeps the message), then run the checks of the packages the job touched.
+
+2. **If step 1 created a commit**, move `feat/exporter` to it. The main repo is on `main`, NOT on the base `feat/exporter`: a fast-forward done IN that repo would move the user's position, not the base. Move the base **by reference**, without touching the working directory, with ONE command:
+
+```bash
+git -C <repo> push . timon/merge/<prTask>:feat/exporter
+```
+
+`push .` only accepts a fast-forward. If it refuses (`feat/exporter` moved while you were working), go back to YOUR worktree, `git merge --no-edit -m "merge: bring feat/exporter into the task branch" feat/exporter`, resolve, then try again. If it refuses because `feat/exporter` is checked out in another worktree, do not work around it: `timon task block` with the reason. Never force, never `git checkout feat/exporter` or `git merge` in the main repo.
+
+Check the move before reporting anything — both shas must be equal:
+
+```bash
+git -C <repo> rev-parse feat/exporter
+git rev-parse timon/merge/<prTask>
+```
+
+If they differ, the base did not move: do not close as merged.
+
+3. **Write the pull request**: a title and a description in English, for a reviewer who knows the project but not this job (what changes, why, how it was checked). No task or mission id, no TODO number, no attribution line (`Co-Authored-By`, "Generated with"), and no closing keyword (`Fixes #n`) for now. Put the description in a file.
+
+4. **Open it** (MCP tool `pr_open` with `id` = your TASK_ID does the same):
+
+```bash
+timon pr open <TASK_ID> --title "<title>" --body-file <file>
+```
+
+   The daemon checks the account, the remote, the identity and the messages of every commit, the private paths and the public tree, then pushes `feat/exporter` and opens the pull request. A refusal lists the failed checks: fix what your worktree can fix with NEW commits (a commit is never rewritten), repeat step 2, retry. A check you cannot fix (an earlier commit's identity or message, the account) → `timon task block <TASK_ID> --reason "<the failed checks>"`.
+
+5. **Close** with the tip you published and the pull request's address. The daemon refuses DONE (`pr_not_opened`) until step 4 opened the pull request:
+
+```bash
+timon task done <TASK_ID> --merged-sha "$(git -C <repo> rev-parse feat/exporter)" --comment "pull request <url> opened for feat/exporter"
+```
+
+A person merges the pull request on the forge; Timon notices it afterwards.

@@ -32,6 +32,8 @@ function seed(): string {
     join(root, 'mcp', 'notes.json'),
     JSON.stringify({
       id: 'notes',
+      // Who gets the server travels with it: the round trip below compares the whole file.
+      scope: 'all',
       transport: {
         type: 'stdio',
         command: join(homedir(), '.local/bin/notes-mcp'),

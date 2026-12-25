@@ -1,0 +1,218 @@
+{
+  "connectorsSpace": {
+    "account": {
+      "title": "Z Twojego konta claude.ai",
+      "found": "{count, plural, one {Znaleziono # łącznik} few {Znaleziono # łączniki} many {Znaleziono # łączników} other {Znaleziono # łącznika}}",
+      "allowed": "Twoi agenci Claude mogą z nich korzystać.",
+      "blocked": "Zablokowane: żaden agent nie może z nich korzystać.",
+      "showList": "Pokaż listę",
+      "hideList": "Ukryj listę",
+      "remove": "Usuń z Timon",
+      "removedToast": "Usunięto z Timon. Aby je przywrócić: strona dostawcy Anthropic.",
+      "allow": "Zezwalaj",
+      "allowLabel": "Zezwalaj na łączniki claude.ai",
+      "notes": "Twój łącznik notatek ({name}) jest jednym z nich: agenci zadań i bibliotekarz go nie mają.",
+      "locked": "Ustawione przez środowisko lub plik konfiguracji."
+    },
+    "state": {
+      "unchecked": "Jeszcze niesprawdzony",
+      "available": "Niepołączony",
+      "signin": "Wymaga logowania",
+      "expired": "Zaloguj się ponownie",
+      "failed": "Nie odpowiada",
+      "held": "Potrzebny sejf",
+      "signinNote": "Nie zalogowano się jeszcze, więc agenci nie mogą z niego korzystać.",
+      "expiredNote": "Logowanie wygasło lub zostało odrzucone. Zaloguj się ponownie, aby przywrócić dostęp.",
+      "failedNote": "Nie odpowiedział przy ostatniej próbie Timona.",
+      "claudeSignIn": "Zaloguj się z poziomu Claude: Timon nie może zrobić tego za Ciebie.",
+      "connected": "Połączony"
+    },
+    "origin": {
+      "catalog": "Oficjalne złącze",
+      "manual": "Dodane na tym komputerze",
+      "plugin": "Dodane przez wtyczkę",
+      "google": "Złącze Google",
+      "claude_ai": "Z Twojego konta claude.ai",
+      "claude_cli": "Z lokalnej konfiguracji Claude",
+      "agent": "Dodane przez agenta {agent}"
+    },
+    "remove": {
+      "unknown": "Agenci, którzy go używają, stracą jego narzędzia przy następnym uruchomieniu.",
+      "nobody": "Żaden agent go nie używa.",
+      "losers": "Ci agenci stracą jego narzędzia przy następnym uruchomieniu: {agents}.",
+      "disconnect": "Timon usunie jego serwer, razem z kluczem, jeśli go ma.",
+      "all": "Wszyscy twoi agenci stracą jego narzędzia przy następnym uruchomieniu."
+    },
+    "agents": {
+      "loadFailed": "Timon nie mógł wczytać agentów. Możesz wybrać ich później.",
+      "none": "Nie masz jeszcze agenta, któremu można go dać.",
+      "failed": "Nie udało się zaktualizować części agentów: {error}",
+      "count": "{count, plural, one {# agent} few {# agentów} many {# agentów} other {# agenta}}"
+    },
+    "connect": {
+      "title": "Połącz {name}",
+      "oauth": "Logujesz się w {publisher}: Timon nie widzi twojego hasła.",
+      "continue": "Przejdź do {publisher}",
+      "retry": "Spróbuj ponownie"
+    },
+    "repair": {
+      "secrets": "Otwórz Sekrety",
+      "google": "Ustawienia Google",
+      "signin": "Zaloguj się",
+      "reconnect": "Połącz ponownie",
+      "plugin": "Otwórz wtyczkę",
+      "key": "Zmień klucz",
+      "edit": "Sprawdź ustawienia",
+      "named": "{action}: {name}"
+    },
+    "edit": "Edytuj",
+    "editNamed": "Edytuj {name}",
+    "deleteNamed": "Usuń {name}",
+    "card": {
+      "connectNamed": "Połącz {name}",
+      "reconnectNamed": "Połącz ponownie {name}"
+    },
+    "home": {
+      "title": "Twoi agenci pracują w Twoich narzędziach",
+      "manage": "Zarządzaj",
+      "nothing": "Nic jeszcze nie jest połączone. Wybierz usługę poniżej albo dodaj własny serwer MCP.",
+      "nothingReadOnly": "Nic jeszcze nie jest połączone. Poproś administratora o połączenie usługi."
+    },
+    "bento": {
+      "label": "Do czego służą złącza",
+      "see": "Zobacz {name}",
+      "askTitle": "Poproś, a sprawdzi",
+      "askText": "Gdy połączysz usługę, agenci czytają ją i działają w niej, kiedy o to poprosisz."
+    },
+    "connected": {
+      "empty": "Nic jeszcze nie jest połączone"
+    },
+    "outcome": {
+      "done": "{name} jest połączony.",
+      "failed": "Nie udało się zalogować do {name}: {error}"
+    },
+    "page": {
+      "overview": "Przegląd",
+      "agents": "Agenci",
+      "tools": "Narzędzia",
+      "usedBy": "Korzystają",
+      "usedByNobody": "Jeszcze żaden agent",
+      "lastSeen": "Ostatnie połączenie",
+      "endpoint": "Punkt końcowy MCP",
+      "google": "Tym serwerem zarządzasz w złączu Google.",
+      "env": "Zmienne środowiskowe: {names}. Ich wartości pozostają ukryte.",
+      "headers": "Nagłówki: {names}. Ich wartości pozostają ukryte.",
+      "shadows": "Ten serwer używa identyfikatora oficjalnego złącza {name}. Usuń go, aby połączyć tamto.",
+      "agentsClaude": "Claude włącza go agentom działającym na Claude. Możesz go wyłączyć dla każdego agenta na pasku bocznym czatu.",
+      "agentsFirst": "Najpierw go połącz, potem wybierz, kto może z niego korzystać.",
+      "agentsUnknown": "Twoje konto nie widzi, którzy agenci go używają.",
+      "agentsReadOnly": "Tylko osoba zarządzająca agentami może to zmienić.",
+      "agentsNextStart": "Zmiany działają od następnego uruchomienia agenta."
+    },
+    "copy": "Kopiuj",
+    "copyNamed": "Kopiuj: {name}",
+    "copied": "Skopiowano",
+    "copyFailed": "Nie udało się skopiować",
+    "access": {
+      "title": "Kto może z niego korzystać?",
+      "all": "Cały Timon",
+      "allHint": "Wszyscy twoi agenci, także ci utworzeni później.",
+      "some": "Wybrani agenci",
+      "someHint": "Sam wybierasz którzy.",
+      "chosen": "{count, plural, one {# wybrany} few {# wybranych} many {# wybranych} other {# wybranych}}",
+      "search": "Szukaj agenta lub projektu",
+      "wholeProject": "Cały projekt",
+      "removeProject": "Usuń",
+      "wholeProjectNamed": "Daj całemu projektowi {name}",
+      "removeProjectNamed": "Odbierz projektowi {name}",
+      "noMatch": "Brak agenta o tej nazwie.",
+      "leaveOut": "Odznacz agenta, aby go pominąć.",
+      "noProject": "Bez projektu"
+    },
+    "add": {
+      "title": "Dodaj serwer MCP",
+      "intro": "Wklej to, co podaje dokumentacja usługi. Resztę rozpozna Timon.",
+      "pasteLabel": "Adres, polecenie lub konfiguracja",
+      "pasteHere": "Adres, polecenie lub blok konfiguracji",
+      "unread": "Timon nie rozpoznaje tego tekstu. Oczekuje adresu https, polecenia takiego jak npx lub bloku JSON.",
+      "byHand": "Wypełnij ręcznie",
+      "tryWith": "Wypróbuj",
+      "example": {
+        "address": "Adres",
+        "command": "Polecenie",
+        "config": "Konfiguracja"
+      },
+      "several": "{count, plural, one {# serwer w tym bloku} few {Ten blok opisuje # serwery. Wybierz jeden.} many {Ten blok opisuje # serwerów. Wybierz jeden.} other {Ten blok opisuje # serwera. Wybierz jeden.}}",
+      "nameLabel": "Nazwa serwera",
+      "namePlaceholder": "Nazwij serwer",
+      "localCommand": "Program uruchamiany na tym komputerze · {command}",
+      "local": "Program na tym komputerze",
+      "onlineHost": "Usługa online · {host}",
+      "online": "Usługa online",
+      "kind": "Rodzaj serwera",
+      "inVault": "Przechowywany w sejfie",
+      "kept": "Zapisane: wpisz, aby zastąpić",
+      "pasteValue": "Wklej wartość",
+      "folderOrFile": "Folder lub plik",
+      "tabs": {
+        "label": "Ustawienia serwera",
+        "essential": "Podstawowe",
+        "connection": "Połączenie",
+        "details": "Szczegóły",
+        "missing": "Brakuje wartości"
+      },
+      "description": "Opis",
+      "descriptionHint": "Co umożliwia ten serwer",
+      "address": "Adres",
+      "command": "Polecenie",
+      "headers": "Nagłówki",
+      "variables": "Zmienne",
+      "optional": "Opcjonalne",
+      "pairName": "Nazwa",
+      "pairValue": "Wartość",
+      "removePair": "Usuń {name}",
+      "addHeader": "Dodaj nagłówek",
+      "addVariable": "Dodaj zmienną",
+      "id": "Identyfikator",
+      "idHint": "Tworzony z nazwy",
+      "badId": "Identyfikator może zawierać tylko małe litery, cyfry, kropki, myślniki i podkreślenia.",
+      "takenId": "Inny serwer używa już tego identyfikatora. Wybierz inny.",
+      "submit": "Sprawdź i dodaj",
+      "checking": "Sprawdzanie…",
+      "checkingNote": "Pierwsze uruchomienie przez npx może pobierać program i potrwać do dwóch minut.",
+      "failedTitle": "{name} nie przeszedł sprawdzenia",
+      "stricter": "Sprawdzenie uruchamia program z ostrzejszymi ograniczeniami niż misja: może zawieść tutaj, a u agentów działać.",
+      "anyway": "Dodaj mimo to",
+      "fix": "Popraw",
+      "untried": "Dodano bez udanego sprawdzenia."
+    },
+    "check": {
+      "unreachable": "Timon nie mógł się z nim połączyć. Sprawdź adres lub polecenie.",
+      "command_not_found": "Na tym komputerze nie ma programu uruchamianego przez to polecenie.",
+      "key_refused": "Usługa odrzuciła klucz.",
+      "timeout": "Odpowiedź trwała zbyt długo.",
+      "not_mcp": "Odpowiada, ale nie tak jak serwer MCP.",
+      "address_refused": "Twoje konto nie może sprawdzać adresów tego komputera ani sieci lokalnej.",
+      "launch_refused": "Timon nie uruchomił programu: jego sprawdzenie nie jest dozwolone."
+    },
+    "done": {
+      "title": "{name} jest gotowy",
+      "everyone": "Wszyscy twoi agenci mogą z niego korzystać.",
+      "one": "{name} może z niego korzystać.",
+      "many": "{count, plural, one {# agent może z niego korzystać.} few {# agenci mogą z niego korzystać.} many {# agentów może z niego korzystać.} other {# agenta może z niego korzystać.}}",
+      "tools": "{count, plural, one {Znaleziono # narzędzie} few {Znaleziono # narzędzia} many {Znaleziono # narzędzi} other {Znaleziono # narzędzia}}",
+      "close": "Gotowe"
+    },
+    "wait": {
+      "title": "Dokończ w {publisher}",
+      "text": "Otworzyła się strona logowania. Potem wróć tutaj: to okno odświeży się samo.",
+      "pending": "Czekamy na twoją zgodę",
+      "reopen": "Otwórz stronę ponownie"
+    },
+    "editor": {
+      "title": "Edytuj {name}",
+      "oauthHint": "Jeśli serwer wymaga logowania, autoryzuj je tutaj: {brand} przechowuje tokeny na tym komputerze i wysyła je sam. Nie trzeba wklejać nagłówka Authorization.",
+      "idFixed": "Nie można zmienić"
+    }
+  }
+}

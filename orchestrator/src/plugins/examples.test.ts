@@ -438,6 +438,38 @@ test('plugin-pull-request-dialog: a browser-only replacement of `kanban.pull.dia
   });
 });
 
+test('plugin-marketplace-card: a browser-only replacement of `marketplace.card` loads at API 38', async () => {
+  await withExample('plugin-marketplace-card', '@timon-ai/plugin-marketplace-card', async (url) => {
+    const gallery = await (await fetch(url('/api/plugins/example-marketplace-card'))).json() as {
+      state: string; kind: string[]; client: { slots: string[] } | null;
+    };
+    assert.equal(gallery.state, 'active');
+    assert.deepEqual(gallery.kind, ['behavior']);
+    assert.deepEqual(gallery.client?.slots, ['marketplace.card', 'marketplace.plugin.section']);
+  });
+});
+
+test('plugin-gallery-pieces: a browser-only replacement of the Plugins area pieces loads at API 38', async () => {
+  await withExample('plugin-gallery-pieces', '@timon-ai/plugin-gallery-pieces', async (url) => {
+    const gallery = await (await fetch(url('/api/plugins/example-gallery-pieces'))).json() as {
+      state: string; client: { slots: string[] } | null;
+    };
+    assert.equal(gallery.state, 'active');
+    assert.deepEqual(gallery.client?.slots, ['plugins.tile', 'plugins.cover', 'plugins.row', 'plugins.install', 'plugins.empty', 'plugins.bento', 'plugins.types', 'plugins.pro', 'items.tile', 'items.row', 'items.page', 'skills.holders', 'skills.recipients', 'connectors.access']);
+  });
+});
+
+test('plugin-pipeline-editor: a browser-only replacement of `kanban.pipeline.editor` loads at API 37', async () => {
+  await withExample('plugin-pipeline-editor', '@timon-ai/plugin-pipeline-editor', async (url) => {
+    const gallery = await (await fetch(url('/api/plugins/example-pipeline-editor'))).json() as {
+      state: string; kind: string[]; client: { slots: string[] } | null;
+    };
+    assert.equal(gallery.state, 'active');
+    assert.deepEqual(gallery.kind, ['behavior']);
+    assert.deepEqual(gallery.client?.slots, ['kanban.pipeline.editor']);
+  });
+});
+
 test('plugin-mascot-pack: its declared parts load at API 15 and become valid in a look', async () => {
   const { parseAgentLook } = await import('../agent-look.js');
   const { mascotPartsOf } = await import('./mascot-packs.js');
@@ -651,4 +683,39 @@ test('plugin-google-mail: reads Gmail through ctx.google at API 22, never a toke
   } finally {
     withdraw();
   }
+});
+
+test('plugin-kanban-step: registers its step kind and proof at API 37; the step runs and its proof holds', async () => {
+  const { registeredProof, registeredStepKind } = await import('../kanban-step-registry.js');
+  const { runPluginStep } = await import('../plugin-job-steps.js');
+  const { pipelineDefinitionSchema } = await import('../pipeline-definition.js');
+  const { db } = await import('../db.js');
+  await withExample('plugin-kanban-step', '@timon-ai/plugin-kanban-step', async () => {
+    const kind = registeredStepKind('kanban-step-example:post_summary');
+    assert.equal(kind?.label, 'Post a summary');
+    assert.deepEqual(kind?.proofs, [{ id: 'kanban-step-example:at_least', field: 'parts' }]);
+    assert.equal(registeredProof('kanban-step-example:at_least')?.fieldType, 'number');
+    const definition = pipelineDefinitionSchema.parse({
+      id: 'with-summary', name: 'With a summary', version: 1, builtin: false,
+      steps: [
+        { id: 'code', kind: 'code', role: 'code', terminal: true },
+        {
+          id: 'summary', kind: 'kanban-step-example:post_summary', scope: 'job', config: { title: 'Release done' },
+          output: { parts: { type: 'number' } }, proof: [{ id: 'kanban-step-example:at_least', field: 'parts', settings: { min: 2 } }],
+        },
+      ],
+    });
+    const job = { id: 'job-1', project: null, pipeline: { id: 'with-summary', version: 1 }, outputs: {} };
+    const two = await runPluginStep(definition, definition.steps[1]!, { ...job, parts: [{ taskId: 'a', title: 'Export' }, { taskId: 'b', title: 'Import' }] });
+    assert.deepEqual(two, { status: 'passed', reason: null, output: { parts: 2 } });
+    // `ctx.notify` writes once its module is loaded.
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    const report = db.prepare(`SELECT title, body FROM notifications WHERE title = 'Release done' ORDER BY rowid DESC LIMIT 1`).get() as { body: string } | undefined;
+    assert.match(report?.body ?? '', /- Export\n- Import/);
+    const one = await runPluginStep(definition, definition.steps[1]!, { ...job, parts: [{ taskId: 'a', title: 'Export' }] });
+    assert.deepEqual([one.status, one.reason], ['failed', 'proof_failed'], 'its proof reads the minimum it is set with');
+  });
+  // Unloaded with the plugin: a pipeline naming them now waits (`plugin_missing`).
+  assert.equal(registeredStepKind('kanban-step-example:post_summary'), undefined);
+  assert.equal(registeredProof('kanban-step-example:at_least'), undefined);
 });

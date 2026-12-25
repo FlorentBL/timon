@@ -27,7 +27,9 @@ import type { McpServer } from '../mcp.js';
 import { SKILLS_DIR } from '../paths.js';
 import { FRONTMATTER_RE } from '../skill-registry.js';
 import { isSystemSkillId, SKILL_FRONTMATTER_RE } from '../skills.js';
-import { requestHasPermission } from './identity.js';
+import { agentVisibility } from './agent-access.js';
+import { carriesBrowserMetadata } from '../machines/relay-proof.js';
+import { isPersonAuth, requestHasPermission, viewerFromRequest } from './identity.js';
 import {
   bypassedRefusal, isAgentToken, isPrivilegedCaller, overrideAuthority, PRIVILEGED_CONFIG_PERMISSION, rejectOverride,
 } from './privileged-overrides.js';
@@ -155,7 +157,7 @@ export function skillWriteRefusal(
   if (isAgentToken(req) && target.content !== undefined && declaresAllowedTools(target.content)) {
     const refusal = bypassedRefusal(req, 'allowed-tools (or allowed_tools) in a skill pre-authorises tools for the agents it is attached to: '
       + 'an agent\'s token cannot write one, whatever its account holds, unless its mission runs in bypassPermissions. Leave the key out, '
-      + 'or ask a person to add it from the Skills page of the app', `skill ${target.path}`);
+      + 'or ask a person to add it from Marketplace → Skills in the app', `skill ${target.path}`);
     if (refusal) return refusal;
   }
   // Before the operator's exemption: a conversion mission stays bounded whoever launched it.
@@ -208,7 +210,7 @@ export function nonOperatorSkillRefusal(
     return `${id} is a link or cannot be verified as a plain skill folder: only the operator writes or removes it`;
   }
   if (isSystemSkillId(id)) {
-    return `${id} is a product skill: only the operator changes or removes it, from the Skills page`;
+    return `${id} is a product skill: only the operator changes or removes it, from Marketplace → Skills`;
   }
   if (target.content !== undefined && declaresAllowedTools(target.content) && !relaxed) {
     return 'allowed-tools (or allowed_tools) in a skill pre-authorises tools: that needs agents:privileged-config';
@@ -330,7 +332,7 @@ function hostCommandRefusal(req: Request, target: McpWriteTarget): string | null
   const kind = transport && typeof transport === 'object' ? String(transport.type) : 'non-http';
   return bypassedRefusal(req, `a ${kind} MCP server runs a command on the host, outside the permission classifier: `
     + 'an agent\'s token cannot declare or change one, whatever its account holds, unless its mission runs in bypassPermissions. '
-    + 'A person declares it from the MCP servers page of the app. An http server (a url) is accepted from a mission', `mcp:${target.id}`);
+    + 'A person declares it from Marketplace → MCP connectors in the app. An http server (a url) is accepted from a mission', `mcp:${target.id}`);
 }
 
 /**
@@ -345,7 +347,7 @@ export async function mcpWriteRefusal(req: Request, target: McpWriteTarget): Pro
   const verb = target.transport === undefined ? 'remove' : 'declare or change';
   if (!requestHasPermission(req, 'mcp:manage')) {
     return `the account that launched this mission does not hold mcp:manage: it cannot ${verb} MCP servers. `
-      + 'Ask them to do it from the MCP servers page of the app, then attach the server with agent_update mcp_servers';
+      + 'Ask them to do it from Marketplace → MCP connectors in the app, then attach the server with agent_update mcp_servers';
   }
   const mission = dbApi.getMission(auth.missionId!);
   return mcpDeclarationRefusal(target, {
@@ -385,10 +387,10 @@ export async function mcpDeclarationRefusal(
   }
   if (id.startsWith(EXTERNAL_STUB_PREFIX) || existing?.transport.type === 'external' || existing?.source === 'claude_ai' || existing?.source === 'claude_cli') {
     return `${id} is an account connector discovered by the harness: ${who} cannot ${verb} it. `
-      + 'Manage connectors from the MCP servers page of the app';
+      + 'Manage connectors from Marketplace → MCP connectors in the app';
   }
 
-  const need = caller.need ?? `that needs ${PRIVILEGED_CONFIG_PERMISSION}, or do it from the MCP servers page of the app`;
+  const need = caller.need ?? `that needs ${PRIVILEGED_CONFIG_PERMISSION}, or do it from Marketplace → MCP connectors in the app`;
   if (target.transport !== undefined) {
     const transport = target.transport as { type?: unknown; url?: unknown } | null;
     if (!transport || typeof transport !== 'object') return 'transport must be an object';
@@ -414,6 +416,48 @@ export async function mcpDeclarationRefusal(
     }
   }
   return null;
+}
+
+/**
+ * Refusal reason for giving server `id` to every agent, or for rewriting one that
+ * already is, or null. It adds to `mcp:manage`, checked by the route.
+ *
+ * The rule is the strictest of what attaching it to each agent by hand asks,
+ * agents created later and agents of projects not yet shared included:
+ * `agents:manage`, `agents:privileged-config` (as any server an agent does not
+ * declare yet, `agentConfigRefusal`) and a view no project restricts. An agent's
+ * token never does it, whatever its account holds, outside bypassPermissions —
+ * the rule of a tool or a stdio server.
+ */
+export function mcpGlobalRefusal(req: Request, id: string): string | null {
+  if (isAgentToken(req)) {
+    const refusal = bypassedRefusal(req, 'a server given to every agent reaches agents nobody chose one by one: '
+      + 'an agent\'s token cannot do that, whatever its account holds, unless its mission runs in bypassPermissions. '
+      + 'A person does it from Marketplace → MCP connectors in the app, or attach it to one agent with agent_update mcp_servers', `mcp:${id}`);
+    if (refusal) return refusal;
+  }
+  if (!requestHasPermission(req, 'agents:manage')) {
+    return 'giving a server to every agent changes every agent: it needs agents:manage';
+  }
+  if (!overrideAuthority(req).relaxed) {
+    return `giving a server to every agent attaches it to each of them: it needs ${PRIVILEGED_CONFIG_PERMISSION}`;
+  }
+  if (agentVisibility(viewerFromRequest(req)) !== null) {
+    return 'giving a server to every agent reaches the agents of projects you cannot see: a person who sees every project does it';
+  }
+  return null;
+}
+
+/**
+ * Refusal reason for a check of an unsaved server, or null. It connects, or runs
+ * a command, at once: a person at the screen, or the operator's CLI — never an
+ * agent's token, nor the daemon token carried by a browser.
+ */
+export function mcpCheckRefusal(req: Request): string | null {
+  const auth = req.auth;
+  if (auth && isPersonAuth(auth)) return null;
+  if (auth?.kind === 'daemon-token' && !carriesBrowserMetadata(req.headers) && !req.header('x-timon-mission')) return null;
+  return 'checking a server runs it at once: a person does it, from Marketplace → MCP connectors in the app';
 }
 
 /** The host of `url` for an audit line: never the path, query or credentials, which may carry a secret. */
@@ -450,6 +494,6 @@ export function rejectMissionMcpOAuth(req: Request, res: Response, target: strin
   return rejectOverride(
     req, res, 'mcp.write_denied', target,
     'a mission cannot start an OAuth authorisation: it is a sign-in the account owner completes in the browser '
-    + 'from the MCP servers page of the app',
+    + 'from Marketplace → MCP connectors in the app',
   );
 }

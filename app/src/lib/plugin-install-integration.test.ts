@@ -146,8 +146,8 @@ test('rendered install flow: list, sheet with disclaimer, install on click only,
 
     await React.act(async () => button('Good plugin')!.click());
     await settle(() => !!dialog(), 'the sheet opens again');
-    assert.match(dialog()!.textContent ?? '', /Verified signature/);
-    assert.match(dialog()!.textContent ?? '', /usage:read/);
+    assert.match(dialog()!.textContent ?? '', /Signed by Timon/);
+    assert.match(dialog()!.textContent ?? '', /Read or record usage/);
     assert.deepEqual(npmCalls, [], 'nothing installed before the click');
     const confirm = Array.from(dialog()!.querySelectorAll('button')).find((b) => b.textContent === 'Install');
     assert.equal(confirm?.disabled, false);

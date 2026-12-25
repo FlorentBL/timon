@@ -2,38 +2,88 @@
 
 import { useEffect, useState } from 'react';
 import { VoiceSphereInline } from '@/components/cockpit/voice-sphere-inline';
-import type { VoiceSphereState } from '@/components/cockpit/voice-sphere';
+import { levelOf, QUIET, sphereLook, stepActivity } from '@/lib/gpt-live/activity';
+import { SPHERE_FFT_SIZE } from '@/lib/voice-sphere-motion';
 import type { LiveTurns } from '@/lib/gpt-live/use-gpt-live';
 import { cn } from '@/lib/utils';
 
 type Streams = { mic: MediaStream | null; remote: MediaStream | null };
 
-/** One level meter per stream, on a single AudioContext closed with the
- *  session: an open context keeps the audio device busy after the call. */
-function useAnalysers(streams: Streams): { mic: AnalyserNode | null; remote: AnalyserNode | null } {
-  const [nodes, setNodes] = useState<{ mic: AnalyserNode | null; remote: AnalyserNode | null }>({ mic: null, remote: null });
+type Nodes = { mic: AnalyserNode | null; remote: AnalyserNode | null };
+
+const NO_NODES: Nodes = { mic: null, remote: null };
+
+const ACTIVITY_TICK_MS = 50;
+
+/** The analysers of both streams, on a single AudioContext closed with the
+ *  session: an open context keeps the audio device busy after the call. None
+ *  is given out while the context is suspended (a phone does it to a page in
+ *  the background): it would measure a silence that is not there. */
+function useAnalysers(streams: Streams): Nodes {
+  const [nodes, setNodes] = useState<Nodes>(NO_NODES);
   useEffect(() => {
     if (!streams.mic && !streams.remote) return;
     if (typeof window === 'undefined' || !window.AudioContext) return;
     const ctx = new AudioContext();
-    void ctx.resume().catch(() => { /* a suspended context only flattens the sphere */ });
-    const meter = (stream: MediaStream | null): AnalyserNode | null => {
+    const resume = () => {
+      if (!document.hidden && ctx.state !== 'running') {
+        void ctx.resume().catch(() => { /* the sphere then keeps its own rhythm */ });
+      }
+    };
+    const tap = (stream: MediaStream | null): AnalyserNode | null => {
       if (!stream || stream.getAudioTracks().length === 0) return null;
       const analyser = ctx.createAnalyser();
-      analyser.fftSize = 128;
-      analyser.smoothingTimeConstant = 0.8;
+      analyser.fftSize = SPHERE_FFT_SIZE;
+      // The sphere smooths by elapsed time; this one would add a delay that
+      // depends on how often the analyser is read.
+      analyser.smoothingTimeConstant = 0;
       // Measured only, never routed to the speakers: the <audio> element
       // already plays GPT-Live, a second path would echo.
       ctx.createMediaStreamSource(stream).connect(analyser);
       return analyser;
     };
-    setNodes({ mic: meter(streams.mic), remote: meter(streams.remote) });
+    const taps: Nodes = { mic: tap(streams.mic), remote: tap(streams.remote) };
+    const publish = () => setNodes(ctx.state === 'running' ? taps : NO_NODES);
+    ctx.addEventListener('statechange', publish);
+    document.addEventListener('visibilitychange', resume);
+    publish();
+    resume();
     return () => {
-      setNodes({ mic: null, remote: null });
+      ctx.removeEventListener('statechange', publish);
+      document.removeEventListener('visibilitychange', resume);
+      setNodes(NO_NODES);
       void ctx.close().catch(() => { /* already closed */ });
     };
   }, [streams.mic, streams.remote]);
   return nodes;
+}
+
+/** Whether the user, and the voice, can be heard right now. */
+function useActivity(mic: AnalyserNode | null, remote: AnalyserNode | null): { userTalking: boolean; voiceAudible: boolean } {
+  const [heard, setHeard] = useState({ userTalking: false, voiceAudible: false });
+  useEffect(() => {
+    if (!mic && !remote) return;
+    const samples = new Uint8Array(SPHERE_FFT_SIZE);
+    const level = (node: AnalyserNode | null): number => {
+      if (!node) return 0;
+      node.getByteTimeDomainData(samples);
+      return levelOf(samples);
+    };
+    let activity = QUIET;
+    const timer = setInterval(() => {
+      activity = stepActivity(activity, { mic: level(mic), remote: level(remote) }, Date.now());
+      const userTalking = activity.user.open;
+      const voiceAudible = activity.voice.open;
+      setHeard((current) => (current.userTalking === userTalking && current.voiceAudible === voiceAudible
+        ? current
+        : { userTalking, voiceAudible }));
+    }, ACTIVITY_TICK_MS);
+    return () => {
+      clearInterval(timer);
+      setHeard({ userTalking: false, voiceAudible: false });
+    };
+  }, [mic, remote]);
+  return heard;
 }
 
 /**
@@ -50,13 +100,20 @@ export function GptLiveStage({ turns, streams, waiting, compact }: {
   compact?: boolean;
 }) {
   const analysers = useAnalysers(streams);
-  const sphere: VoiceSphereState = turns.speaking ? 'speaking' : waiting ? 'thinking' : 'listening';
+  const activity = useActivity(analysers.mic, analysers.remote);
+  const look = sphereLook({
+    userTalking: activity.userTalking,
+    // Without a meter on the voice, its transcript is all there is to go by.
+    voiceAudible: analysers.remote ? activity.voiceAudible : turns.speaking,
+    waiting,
+  });
 
   return (
-    // `z-20` lifts the sphere ABOVE the composer (`z-10`): laid behind a
-    // blurred card it read as a shapeless halo. It takes no pointer event, so
+    // `z-20` lifts the sphere ABOVE the composer (`z-10`): laid behind its
+    // card it read as a shapeless halo. It takes no pointer event, so
     // the input and its buttons stay clickable through it.
     <div
+      data-voice-stage=""
       className={cn(
         'pointer-events-none relative z-20 mx-auto h-0 w-full',
         compact ? 'max-w-full' : 'max-w-3xl',
@@ -65,8 +122,8 @@ export function GptLiveStage({ turns, streams, waiting, compact }: {
       {/* This anchor sits on the composer's top edge: a quarter of the sphere
           rises above it, the rest covers the composer. */}
       <VoiceSphereInline
-        state={sphere}
-        analyser={sphere === 'speaking' ? analysers.remote : analysers.mic}
+        state={look.state}
+        analyser={look.hear === 'remote' ? analysers.remote : analysers.mic}
         className={cn(
           'absolute left-1/2 top-0 -translate-x-1/2 -translate-y-1/4',
           compact ? 'size-40' : 'size-56',

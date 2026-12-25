@@ -93,6 +93,12 @@ export const appEntrySchema = z.object({
       source: https,
     }).strict().optional(),
   }).strict(),
+  /**
+   * Colours of the banner at the head of the connector's page, when the logo's
+   * own do not say the brand (a white tile, a second brand colour). The first
+   * one is the ground.
+   */
+  palette: z.array(hexColor).min(2).max(4).optional(),
   reviewed: z.object({
     on: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
     /** What the live probe answered on that day (`node scripts/mcp-apps-catalog.mjs probe`). */

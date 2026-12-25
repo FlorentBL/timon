@@ -24,6 +24,7 @@ import {
   PenLine,
   Radio,
   Split,
+  SquareKanban,
   Terminal,
   UserCheck,
   Webhook,
@@ -116,6 +117,15 @@ const CATALOG: Record<string, NodePresentation> = {
   skill: {
     category: 'agent', icon: Wand2, fields: [{ key: 'skillId', kind: 'text', placeholder: 'code-review' }, ...AGENT_FIELDS],
     summary: (config) => [config.skillId ? `skill ${str(config.skillId)}` : t('workflows.summary.noSkill'), ...(config.ref ? [`@${str(config.ref)}`] : [])],
+  },
+  // Its form is its own (`pipeline-block-settings.tsx`): the pipelines offered depend on the project.
+  'kanban.pipeline': {
+    category: 'agent', icon: SquareKanban, fields: [],
+    summary: (config) => [
+      config.pipeline ? str(config.pipeline) : t('workflows.pipelineBlock.noPipeline'),
+      ...(config.project ? [str(config.project)] : []),
+      ...(config.title ? [excerpt(config.title)] : []),
+    ],
   },
   condition: {
     category: 'logic', icon: Split,
@@ -229,6 +239,7 @@ export function defaultConfig(type: string): Record<string, unknown> {
     case 'output': return { template: '{{nodes}}' };
     case 'agent': return { input: '', completion: 'turn', retries: 0 };
     case 'skill': return { skillId: '', input: '', completion: 'turn', retries: 0 };
+    case 'kanban.pipeline': return { pipeline: 'full', project: '', title: '{{input.text}}', description: '' };
     default: return {};
   }
 }

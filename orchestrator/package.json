@@ -1,6 +1,6 @@
 {
   "name": "timon-orchestrator",
-  "version": "0.1.17",
+  "version": "0.1.18",
   "license": "AGPL-3.0-only",
   "private": true,
   "type": "module",
@@ -25,6 +25,7 @@
       "../public-docs/scripts/*.test.mjs",
       "../docs/internal/scripts/*.test.mjs",
       "../docs/internal/orchestrator/**/*.test.ts",
+      "../packages/plugin-check/src/**/*.test.ts",
       "tests/**/*.test.ts",
       "src/**/*.test.ts"
     ]

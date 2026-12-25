@@ -671,7 +671,6 @@ const KNOWN_DIALOG_MENUS = [
   'components/theme-toggle.tsx',
   'plugins-client/bots/bots-rail.tsx',
   'components/chat/context-gauge-menu.tsx',
-  'components/plugin-install-panel.tsx',
 ];
 
 test('the real tree: no modal menu opens a dialog', () => {

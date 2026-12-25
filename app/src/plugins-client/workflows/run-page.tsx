@@ -19,6 +19,7 @@ import { sseOn } from '@/lib/sse-stream';
 import { cn } from '@/lib/utils';
 import { AgentFacets } from './agent-facets';
 import { nodeTypeLabel } from './node-catalog';
+import { PipelineRunCards, pipelineRunViews } from './pipeline-run-card';
 import { RunStatusBadge, TraceTimeline, type TraceGroup } from './trace-panel';
 import { WorkflowCanvas, type CanvasSelection } from './workflow-canvas';
 import { formatDuration, formatRelative, formatTokens, parseDefinition, runDuration, safeJson, sameJson, spansByNode, type NodeType, type RunNode, type TraceSpan, type Workflow, type WorkflowDefinition, type WorkflowRun } from './types';
@@ -161,6 +162,8 @@ export function WorkflowRunPage({ slug, runId }: { slug: string; runId: string }
     return { row, question: payload?.question ?? String(node?.config.question ?? ''), options: Array.isArray(payload?.options) ? payload.options : [] };
   }, [definition, detail]);
 
+  const pipelineRuns = useMemo(() => (detail && definition ? pipelineRunViews(definition, detail.nodes) : []), [definition, detail]);
+
   const cancel = useCallback(async () => {
     const response = await fetch(`/api/ui/workflows/runs/${runId}/cancel`, { method: 'POST' });
     if (!response.ok) toast.error(t('workflows.cancelError'));
@@ -203,6 +206,7 @@ export function WorkflowRunPage({ slug, runId }: { slug: string; runId: string }
         {active && (
           confirmCancel ? (
             <div className="flex items-center gap-1">
+              {pipelineRuns.some((view) => view.state === 'running') && <span className="max-w-[32ch] text-[10.5px] leading-tight text-muted-foreground">{t('workflows.pipelineRun.cancelKeepsChain')}</span>}
               <Button size="sm" variant="destructive" className="h-7" onClick={() => void cancel()}>{t('workflows.cancelConfirm')}</Button>
               <Button size="sm" variant="ghost" className="h-7" onClick={() => setConfirmCancel(false)}>{t('common.cancel')}</Button>
             </div>
@@ -220,6 +224,7 @@ export function WorkflowRunPage({ slug, runId }: { slug: string; runId: string }
             {selection && <button type="button" onClick={() => setSelection(null)} className="text-[10.5px] text-primary hover:underline">{t('workflows.wholeRun')}</button>}
           </div>
           {waitingHuman && <HumanCard runId={run.id} node={waitingHuman.row} question={waitingHuman.question} options={waitingHuman.options} onAnswered={() => void reload()} />}
+          <PipelineRunCards views={pipelineRuns} />
           <TraceTimeline groups={groups} emptyLabel={active ? t('workflows.traceWaiting') : t('workflows.noSpans')}
             notice={detail.spans_truncated ? t('workflows.runSpansTruncated', { shown: detail.spans.length, total: detail.spans_total ?? detail.spans.length }) : undefined} />
         </aside>

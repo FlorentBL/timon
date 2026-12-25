@@ -1,0 +1,233 @@
+{
+  "connectorsSpace": {
+    "account": {
+      "title": "From your claude.ai account",
+      "found": "{count, plural, one {# connector found} other {# connectors found}}",
+      "allowed": "Your Claude agents can use them.",
+      "blocked": "Blocked: no agent can use them.",
+      "showList": "Show the list",
+      "hideList": "Hide the list",
+      "remove": "Remove from Timon",
+      "removedToast": "Removed from Timon. To bring them back: the Anthropic provider’s page.",
+      "allow": "Allow",
+      "allowLabel": "Allow the claude.ai connectors",
+      "notes": "Your notes connector ({name}) is one of them: task agents and the librarian do not have it.",
+      "locked": "Set by the environment or the configuration file."
+    },
+    "state": {
+      "unchecked": "Not checked yet",
+      "available": "Not connected",
+      "signin": "Sign-in needed",
+      "expired": "Sign in again",
+      "failed": "Not responding",
+      "held": "Needs the vault",
+      "signinNote": "You haven't signed in yet, so agents can't use it.",
+      "expiredNote": "The sign-in ran out or was refused. Sign in again to restore access.",
+      "failedNote": "It didn't answer the last time Timon tried.",
+      "claudeSignIn": "Sign in to it from Claude: Timon can't do it for you.",
+      "connected": "Connected"
+    },
+    "origin": {
+      "catalog": "Official connector",
+      "manual": "Added on this machine",
+      "plugin": "Brought by a plugin",
+      "google": "Google connector",
+      "claude_ai": "From your claude.ai account",
+      "claude_cli": "From your local Claude setup",
+      "agent": "Added by the agent {agent}"
+    },
+    "remove": {
+      "unknown": "Agents that use it lose its tools at their next start.",
+      "nobody": "No agent uses it.",
+      "losers": "These agents lose its tools at their next start: {agents}.",
+      "disconnect": "Timon removes its server, with its key if it has one.",
+      "all": "All your agents lose its tools at their next start."
+    },
+    "agents": {
+      "loadFailed": "Timon couldn't load your agents. You can choose them later.",
+      "none": "You have no agent to give it to yet.",
+      "failed": "Couldn't update some agents: {error}",
+      "count": "{count, plural, one {# agent} other {# agents}}"
+    },
+    "connect": {
+      "title": "Connect {name}",
+      "oauth": "You sign in at {publisher}: Timon never sees your password.",
+      "continue": "Continue to {publisher}",
+      "retry": "Try again"
+    },
+    "repair": {
+      "secrets": "Open Secrets",
+      "google": "Google settings",
+      "signin": "Sign in",
+      "reconnect": "Reconnect",
+      "plugin": "Open the plugin",
+      "key": "Replace the key",
+      "edit": "Check settings",
+      "named": "{action}: {name}"
+    },
+    "edit": "Edit",
+    "editNamed": "Edit {name}",
+    "deleteNamed": "Delete {name}",
+    "card": {
+      "connectNamed": "Connect {name}",
+      "reconnectNamed": "Reconnect {name}"
+    },
+    "home": {
+      "manage": "Manage",
+      "nothing": "Nothing connected yet. Pick a service below, or add your own MCP server.",
+      "nothingReadOnly": "Nothing connected yet. Ask an administrator to connect a service."
+    },
+    "bento": {
+      "label": "What connectors are for",
+      "see": "See {name}",
+      "askTitle": "Ask, and it goes and looks",
+      "askText": "Once you connect a service, your agents read it and act in it when you ask."
+    },
+    "connected": {
+      "empty": "Nothing connected yet"
+    },
+    "outcome": {
+      "done": "{name} is connected.",
+      "failed": "Couldn't sign in to {name}: {error}"
+    },
+    "page": {
+      "overview": "Overview",
+      "agents": "Agents",
+      "tools": "Tools",
+      "usedBy": "Used by",
+      "usedByNobody": "No agent yet",
+      "lastSeen": "Last reached",
+      "endpoint": "MCP endpoint",
+      "google": "You manage this server from the Google connector.",
+      "env": "Environment variables: {names}. Their values stay hidden.",
+      "headers": "Headers: {names}. Their values stay hidden.",
+      "shadows": "This server uses the ID of the official {name} connector. Delete it to connect that one.",
+      "agentsClaude": "Claude turns it on for the agents that run on Claude. You can turn it off for each agent in its chat sidebar.",
+      "agentsFirst": "Connect it first, then choose who can use it.",
+      "agentsUnknown": "Your account can't see which agents use it.",
+      "agentsReadOnly": "Only someone who manages agents can change this.",
+      "agentsNextStart": "Changes apply the next time an agent starts."
+    },
+    "copy": "Copy",
+    "copyNamed": "Copy: {name}",
+    "copied": "Copied",
+    "copyFailed": "Couldn't copy",
+    "access": {
+      "title": "Who can use it?",
+      "all": "All of Timon",
+      "allHint": "All your agents, and the ones you create later.",
+      "some": "Some agents",
+      "someHint": "You choose which ones.",
+      "chosen": "{count, plural, one {# chosen} other {# chosen}}",
+      "search": "Search for an agent or a project",
+      "wholeProject": "Whole project",
+      "removeProject": "Remove",
+      "wholeProjectNamed": "Give it to the whole project {name}",
+      "removeProjectNamed": "Remove it from the project {name}",
+      "noMatch": "No agent by that name.",
+      "leaveOut": "Untick an agent to leave it out.",
+      "noProject": "No project"
+    },
+    "add": {
+      "title": "Add an MCP server",
+      "intro": "Paste what the service’s documentation gives you. Timon works out the rest.",
+      "pasteLabel": "Address, command or configuration",
+      "pasteHere": "An address, a command or a configuration block",
+      "unread": "Timon doesn’t recognise this text. It expects an https address, a command such as npx or curl, or a JSON block.",
+      "script": {
+        "found": "This is an install script from {host}.",
+        "read": "Read the script",
+        "reading": "Reading…",
+        "retry": "Try again",
+        "notRun": "Timon reads it without running it.",
+        "nothing": "This script declares no MCP server Timon can read. Look for the MCP address in the service’s documentation.",
+        "plain": "The address of this script does not start with https: Timon does not download it.",
+        "key": "The address of this script contains a key: Timon does not download it.",
+        "address_refused": "Timon only reads a script from a public https address.",
+        "unreachable": "Timon could not reach the address of this script.",
+        "not_found": "The service did not return this script. Check the address.",
+        "timeout": "The script took too long to arrive.",
+        "too_large": "This script is too large to be read.",
+        "not_text": "This address does not return a text script."
+      },
+      "byHand": "Fill in by hand",
+      "tryWith": "Try with",
+      "example": {
+        "address": "An address",
+        "command": "A command",
+        "config": "A configuration"
+      },
+      "several": "{count, plural, one {# server in this block} other {This block describes # servers. Choose one.}}",
+      "nameLabel": "Server name",
+      "namePlaceholder": "Name this server",
+      "localCommand": "Program run on this computer · {command}",
+      "local": "Program on this computer",
+      "onlineHost": "Online service · {host}",
+      "online": "Online service",
+      "kind": "Type of server",
+      "inVault": "Kept in the vault",
+      "kept": "Saved: type to replace it",
+      "pasteValue": "Paste the value",
+      "folderOrFile": "Folder or file",
+      "tabs": {
+        "label": "Server settings",
+        "essential": "Essentials",
+        "connection": "Connection",
+        "details": "Details",
+        "missing": "Something is missing"
+      },
+      "description": "Description",
+      "descriptionHint": "What this server lets agents do",
+      "address": "Address",
+      "command": "Command",
+      "headers": "Headers",
+      "variables": "Variables",
+      "optional": "Optional",
+      "pairName": "Name",
+      "pairValue": "Value",
+      "removePair": "Remove {name}",
+      "addHeader": "Add a header",
+      "addVariable": "Add a variable",
+      "id": "Identifier",
+      "idHint": "Worked out from the name",
+      "badId": "Use only lowercase letters, digits, dots, hyphens and underscores in the identifier.",
+      "takenId": "A server already uses this identifier. Choose another one.",
+      "submit": "Check and add",
+      "checking": "Checking…",
+      "checkingNote": "A first run with npx may download the program and take up to two minutes.",
+      "failedTitle": "{name} didn’t pass the check",
+      "stricter": "This check runs the program with tighter limits than a mission, so it can fail here and still work for your agents.",
+      "anyway": "Add anyway",
+      "fix": "Fix it",
+      "untried": "Added without passing the check."
+    },
+    "check": {
+      "unreachable": "Timon couldn’t reach it. Check the address or the command.",
+      "command_not_found": "This computer doesn’t have the program the command starts.",
+      "key_refused": "The service refused the key.",
+      "timeout": "It took too long to answer.",
+      "not_mcp": "It answered, but not as an MCP server does.",
+      "address_refused": "Your account can’t check addresses on this computer or its local network.",
+      "launch_refused": "Timon didn’t start this program: it isn’t allowed to check it."
+    },
+    "done": {
+      "title": "{name} is ready",
+      "everyone": "All your agents can use it.",
+      "one": "{name} can use it.",
+      "many": "{count, plural, one {# agent can use it.} other {# agents can use it.}}",
+      "tools": "{count, plural, one {# tool found} other {# tools found}}",
+      "close": "Done"
+    },
+    "wait": {
+      "title": "Finish at {publisher}",
+      "text": "A sign-in page has opened. Come back here afterwards: this window updates by itself.",
+      "pending": "Waiting for your approval",
+      "reopen": "Open the page again"
+    },
+    "editor": {
+      "title": "Edit {name}",
+      "oauthHint": "If this server asks you to sign in, authorise it here: {brand} keeps the tokens on this computer and sends them for you. No Authorization header to paste.",
+      "idFixed": "Cannot be changed"
+    }
+  }
+}

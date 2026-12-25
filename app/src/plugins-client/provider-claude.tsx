@@ -13,6 +13,7 @@
  * nothing when the plugin is gone (its route answers 404).
  */
 import { PROVIDER_SECTION_SLOT, PROVIDER_SECTION_ORDER } from '@/components/provider-page/provider-sections';
+import { ClaudeAccountConnectorsPanel } from './backends/claude-account-connectors';
 import { ClaudeTokenPanel } from './backends/claude-token';
 import type { BundledClientPlugin } from './types';
 
@@ -21,5 +22,6 @@ export const providerClaudeClient: BundledClientPlugin = {
   apply(ctx) {
     // Its own settings: right after the common own-settings section, last on the page.
     ctx.register({ slot: PROVIDER_SECTION_SLOT, order: PROVIDER_SECTION_ORDER.settings + 50 }, ClaudeTokenPanel);
+    ctx.register({ slot: PROVIDER_SECTION_SLOT, order: PROVIDER_SECTION_ORDER.settings + 60 }, ClaudeAccountConnectorsPanel);
   },
 };

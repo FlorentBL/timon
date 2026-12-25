@@ -469,6 +469,13 @@ export function sseHandler(req: Request, res: Response): void {
       writeEvent('update_available', ev, true);
       return;
     }
+    // marketplace_changed: global stream only, like update_available. A
+    // public sequence number; the catalog stays behind its routes.
+    if (ev.kind === 'marketplace_changed') {
+      if (filter) return;
+      writeEvent('marketplace_changed', { kind: ev.kind, seq: ev.seq });
+      return;
+    }
     // A task closure reaches the global stream only, and only for a viewer
     // who can read the task. The body is the id alone: the blocking reason
     // stays behind the task route, the sound and badge clients need nothing
@@ -479,6 +486,15 @@ export function sseHandler(req: Request, res: Response): void {
       // project once projects are shared.
       if (viewer && !scope.getTask(ev.taskId)) return;
       writeEvent(ev.kind, { kind: ev.kind, taskId: ev.taskId });
+      return;
+    }
+    // An approval asked or decided: the board shows or drops its pill. Same
+    // rule as a closure: global stream, a viewer who can read the task, ids
+    // only (the step's output stays behind the task routes).
+    if (ev.kind === 'approval_pending' || ev.kind === 'approval_resolved') {
+      if (filter) return;
+      if (viewer && !viewerSeesAll(viewer, 'tasks') && !scope.getTask(ev.taskId)) return;
+      writeEvent(ev.kind, { kind: ev.kind, approvalId: ev.approvalId, taskId: ev.taskId });
       return;
     }
     // A job's landing moved: global stream only, for a viewer who may read the

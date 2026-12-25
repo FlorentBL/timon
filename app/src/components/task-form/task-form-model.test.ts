@@ -7,7 +7,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   BLOCKED_REASON_CLAMP_LINES, BLOCKED_REASON_FIT, buildBody, buildInitial, formProblems, isLongBlockedReason,
-  matchesFilter, tabCounts, tabOfProblem, taskPermissionOptions, type TaskFormSource,
+  matchesFilter, tabCounts, tabOfProblem, taskPermissionOptions, taskPipelineChoices, type TaskFormSource,
 } from './task-form-model';
 
 const TASK: TaskFormSource = {
@@ -117,6 +117,28 @@ test('the permission choices are the backend\'s, inherit always first, a stored 
   assert.deepEqual(taskPermissionOptions(['plan'], 'default').modes, ['default', 'plan']);
   // A value the form does not know stays visible rather than lost.
   assert.deepEqual(taskPermissionOptions(null, 'dontAsk').modes.at(-1), 'dontAsk');
+});
+
+test('the pipeline menu lists the built-ins, then the person\'s own by name, and keeps a stored id it does not know', () => {
+  const listed = [
+    { id: 'full', name: 'Code, review, merge, doc', builtin: true },
+    { id: 'zeta', name: 'Zeta', builtin: false },
+    { id: 'ui-flow', name: 'UI change', builtin: false },
+  ];
+  assert.deepEqual(taskPipelineChoices(listed).map((c) => c.value), ['full', 'code-self', 'code-group', 'ui-flow', 'zeta']);
+  assert.deepEqual(taskPipelineChoices([]).map((c) => c.value), ['full', 'code-self', 'code-group']);
+  assert.deepEqual(taskPipelineChoices([], 'gone-flow').at(-1), { value: 'gone-flow', label: 'gone-flow' });
+  // A task created with a pipeline of the person's own opens with it, and sends it.
+  const form = buildInitial({ ...TASK, pipeline: 'ui-flow' }, null, []);
+  assert.equal(form.pipeline, 'ui-flow');
+  assert.equal(buildBody(form, 'create').pipeline, 'ui-flow');
+});
+
+test('a pipeline that cannot run in the task\'s project stays in the menu with why', () => {
+  const unavailable = { step: 'review', kind: 'review', reason: 'agent_elsewhere', agent: 'globex.tester' } as const;
+  const choices = taskPipelineChoices([{ id: 'ui-flow', name: 'UI', builtin: false, unavailable }, { id: 'ok-flow', name: 'OK', builtin: false }]);
+  assert.deepEqual(choices.at(-2), { value: 'ok-flow', label: 'OK' });
+  assert.deepEqual(choices.at(-1), { value: 'ui-flow', label: 'UI', unavailable });
 });
 
 test('isLongBlockedReason flags reasons exceeding five lines or the dialog line budget', () => {

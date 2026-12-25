@@ -96,7 +96,7 @@
     },
     "permission": "Uprawnienie",
     "permissionModes": {
-      "default": "Dziedziczone z agenta",
+      "default": "Rola w projekcie lub agent",
       "acceptEdits": "acceptEdits",
       "plan": "plan",
       "bypassPermissions": "bypassPermissions"

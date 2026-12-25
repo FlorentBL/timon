@@ -21,7 +21,7 @@ import {
   DENY_REASONS, getPending, listPending, questionSnapshot, resolvePermission,
 } from '../permissions.js';
 import type { FormQuestionSnapshot } from '../question-bus.js';
-import { planGroupNames, validateSeriesPlanAnswer, type SeriesPlanAnswer } from '../series-plan.js';
+import { validateSeriesPlanAnswerFor, type ResolvedBlocProposal, type SeriesPlanAnswer } from '../series-plan.js';
 import { scopedDb } from '../users/scoped-db.js';
 
 import type {
@@ -56,6 +56,23 @@ const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === 'obj
 const optionActor = (v: unknown): PluginQuestionOptionActor | null => (v === 'agent' || v === 'user' ? v : null);
 const isAnswerText = (v: unknown): v is string => typeof v === 'string' && v.trim() !== '' && v.length <= MAX_ANSWER_CHARS;
 
+/** The card's blocs (`resolveFormBlocs` filled them when it opened), the
+ *  same whitelist: a bloc without a destination is not one the card shows. */
+function planBlocs(raw: unknown): { blocs?: Readonly<Record<string, Readonly<ResolvedBlocProposal>>> } {
+  if (!isRecord(raw)) return {};
+  const blocs: Record<string, Readonly<ResolvedBlocProposal>> = {};
+  for (const [name, b] of Object.entries(raw)) {
+    if (!isRecord(b) || typeof b.destination !== 'string') continue;
+    const bloc: ResolvedBlocProposal = { destination: b.destination, ready: b.ready !== false };
+    const reason = asString(b.reason);
+    const missing = asString(b.missing);
+    if (reason) bloc.reason = reason;
+    if (missing) bloc.missing = missing;
+    blocs[name] = Object.freeze(bloc);
+  }
+  return { blocs: Object.freeze(blocs) };
+}
+
 /** The card as a plugin reads it: a whitelist of what the form shows, nothing of the agent's wider payload. */
 export function projectQuestion(card: FormQuestionSnapshot): PluginQuestion {
   const input = isRecord(card.input) ? card.input : {};
@@ -71,6 +88,7 @@ export function projectQuestion(card: FormQuestionSnapshot): PluginQuestion {
         volets: Object.freeze(volets.filter(isRecord).map((v) => Object.freeze({
           title: asString(v.title) ?? '', description: asString(v.description), group: asString(v.group),
         }))),
+        ...planBlocs(form.blocs),
       }),
     });
   }
@@ -90,7 +108,8 @@ export function projectQuestion(card: FormQuestionSnapshot): PluginQuestion {
 function answerDefect(card: PluginQuestion, answer: Record<string, unknown>): string | null {
   if (card.kind === 'series_plan') {
     if (answer.plan === undefined) return 'this question is a Kanban plan: answer with `{ plan }` or `{ cancel: true }`';
-    return validateSeriesPlanAnswer(answer.plan, planGroupNames(card.plan?.volets ?? []));
+    const volets = (card.plan?.volets ?? []).map((v) => ({ title: v.title, ...(v.group ? { group: v.group } : {}) }));
+    return validateSeriesPlanAnswerFor(answer.plan, volets, undefined, card.plan?.blocs as Record<string, ResolvedBlocProposal> | undefined);
   }
   if (answer.plan !== undefined) return 'this question is a form: answer with `{ answers }` or `{ cancel: true }`';
   if (!isRecord(answer.answers)) return '`answers` must be an object keyed by the text of each question';

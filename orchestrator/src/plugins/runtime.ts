@@ -10,6 +10,7 @@
  */
 import { bundledModuleRows } from '../kernel/capabilities.js';
 import type { PluginLoader } from './loader.js';
+import { pluginUpdates } from './marketplace/update-source.js';
 import { toPublicBundled, toPublicPlugin, type PluginPublic } from './public.js';
 
 const KEY = 'timon.pluginLoader';
@@ -34,7 +35,12 @@ export function loaderFromApp(app: AppStore): PluginLoader | null {
 }
 
 export function publicPlugins(loader: PluginLoader): PluginPublic[] {
-  return loader.list().map((s) => toPublicPlugin(s, loader.bundles, loader.covers));
+  const updates = pluginUpdates();
+  return loader.list().map((s) => {
+    const plugin = toPublicPlugin(s, loader.bundles, loader.covers);
+    const update = updates.get(plugin.id);
+    return update ? { ...plugin, update } : plugin;
+  });
 }
 
 /**

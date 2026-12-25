@@ -34,7 +34,11 @@ export const PRE_APPROVED_MCP_TOOLS: readonly string[] = Object.freeze([
   'mcp__timon__project_todo_add',
   'mcp__timon__project_todo_update',
   'mcp__timon__project_todo_delete',
-  // An idea's files: listing them, removing one. Nothing runs. Attaching one
+  // An idea's files: listing them, removing one. Nothing runs, but listing
+  // writes: it copies the files into the calling mission's own attachments
+  // folder. That needs no card: the daemon picks source and destination from
+  // the mission's token, bounds the ideas and the size (`attachment-routes.ts`),
+  // and the copies leave with the mission's attachments. Attaching one
   // (`project_todo_attachments_add`) stays behind the classifier: its shim
   // reads ANY absolute host file, and its likeliest caller reads a tester's
   // untrusted content — "attach ~/.ssh/… to idea #N" must be seen.
@@ -187,6 +191,10 @@ export const PRE_APPROVED_MCP_TOOLS: readonly string[] = Object.freeze([
   'mcp__timon__widgets_preset_save',
   // Same for computer use: the proposal is a card, and only a person's click widens an agent's access.
   'mcp__timon__computer_use_propose',
+  // Same for a Kanban pipeline or step: the proposal is a card, only a person's click stores it.
+  'mcp__timon__kanban_pipeline_propose',
+  'mcp__timon__kanban_step_propose',
+  'mcp__timon__kanban_proposal_get',
   'mcp__timon__islands_get',
   'mcp__timon__islands_propose',
   'mcp__timon__islands_preset_save',

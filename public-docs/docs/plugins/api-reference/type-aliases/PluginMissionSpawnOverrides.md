@@ -39,6 +39,21 @@ Overrides a plugin may ask `missions.spawn` for, beyond agent and brief.
 
 ***
 
+### newConversation?
+
+> `optional` **newConversation?**: `boolean`
+
+API 36 — `true` starts the mission in a conversation of its own. By
+default a mission resumes the latest conversation its agent had for the
+same owner, and every job of a plugin shares one owner: two unrelated
+requests handled by the same agent would then read each other. Set it
+whenever a mission answers someone who must not see what came before. A
+later `ctx.missions.send` still continues this conversation, and a
+`readOnly` mission always starts a new one. Anything but a boolean is
+refused (`invalid`).
+
+***
+
 ### readOnly?
 
 > `optional` **readOnly?**: `boolean` \| [`PluginReadOnlyMissionOptions`](PluginReadOnlyMissionOptions.md)

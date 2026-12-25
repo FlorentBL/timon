@@ -19,12 +19,13 @@
  */
 import { listAgents } from '../agent.js';
 import { explainRefusal, mayDelegate } from '../agent-orchestration.js';
-import { dbApi, taskProjectOf } from '../db.js';
+import { dbApi, taskProjectOf, type RoutineRow } from '../db.js';
 import { mainAgentName } from '../main-agent.js';
 import { createNotification } from '../notifications.js';
 import { assertFetchAllowed, assertSpawnAllowed } from '../plugins/policy.js';
 import { publishPluginRealtime } from '../plugins/realtime.js';
 import { parseTodoUrgency } from '../project-todo-tags.js';
+import { openRoutineTask, routineTaskExtras } from '../routines.js';
 import type { TriggerInput } from './payload.js';
 import { pullTaskKey } from './github.js';
 import { enqueueWebhook, webhookEnvelope } from './outbound.js';
@@ -243,6 +244,13 @@ function execute(trigger: Trigger, rendered: Rendered, input: TriggerInput, stat
       return createTriggerTask(pullTaskKey(trigger, input, index), (id) => {
         const owner = trigger.ownerUserId;
         if (owner?.startsWith(PLUGIN_OWNER_PREFIX)) assertSpawnAllowed(owner.slice(PLUGIN_OWNER_PREFIX.length), Date.now(), 'ctx.triggers');
+        // A routine is run by its own tick: a test run opens the tick's task,
+        // extras and routine link included, not one rebuilt from the action.
+        const routine = routineOf(trigger);
+        if (routine) {
+          openRoutineTask(id, routine);
+          return;
+        }
         dbApi.createTask(id, rendered.title, rendered.agent, {
           description: rendered.description, type: rendered.taskType, priority: rendered.priority,
           project: rendered.project, ownerUserId: owner, silentReturn: rendered.silentReturn,
@@ -289,6 +297,17 @@ export function triggerOwnerRefusal(trigger: Pick<Trigger, 'ownerUserId'>): stri
   return null;
 }
 
+function routineOf(trigger: Pick<Trigger, 'id' | 'createdBy'>): RoutineRow | undefined {
+  return trigger.createdBy === 'routine' ? dbApi.getRoutine(trigger.id) : undefined;
+}
+
+/** What the dry run shows: for a routine's task, the lists its real run adds too. */
+function previewOf(trigger: Trigger, rendered: Rendered): Record<string, unknown> {
+  if (rendered.type === 'script') return scriptPreview(rendered.action);
+  const routine = rendered.type === 'task' ? routineOf(trigger) : undefined;
+  return routine ? { ...rendered, ...routineTaskExtras(routine) } : rendered;
+}
+
 /**
  * Run (or, with `dryRun`, only render) every action. One failing action does
  * not stop the others; each reports its own outcome.
@@ -317,7 +336,7 @@ export function runActions(trigger: Trigger, input: TriggerInput, opts: { dryRun
     try {
       const rendered = renderAction(trigger, action, input);
       if (opts.dryRun) {
-        return { type: action.type, ok: true, id: null, preview: rendered.type === 'script' ? scriptPreview(rendered.action) : rendered };
+        return { type: action.type, ok: true, id: null, preview: previewOf(trigger, rendered) };
       }
       const id = execute(trigger, rendered, input, state, index);
       // A script skipped by its overlap rule is not a failure, but says so.

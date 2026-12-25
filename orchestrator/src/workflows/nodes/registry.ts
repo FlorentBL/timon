@@ -5,12 +5,13 @@ import { CronExpressionParser } from 'cron-parser';
 import { EVENT_KINDS, SLUG_RE } from '../../triggers/schema.js';
 import { AUTH_SCHEMES } from '../../triggers/signature.js';
 import { httpNodeConfigSchema } from './http.js';
+import { kanbanPipelineNodeConfigSchema } from './kanban-pipeline-config.js';
 
 export type NodeSpec = { type: string; ports: { in?: string[]; out: string[] }; configSchema: z.ZodType };
 const empty = z.object({}).passthrough();
 export const nodeRegistry: Record<string, NodeSpec> = Object.fromEntries([
   ['trigger.manual', ['out']], ['trigger.schedule', ['out']], ['trigger.webhook', ['out']], ['trigger.event', ['out']], ['trigger.business', ['out']],
-  ['agent', ['done', 'failed']], ['skill', ['done', 'failed']], ['condition', ['true', 'false']],
+  ['agent', ['done', 'failed']], ['skill', ['done', 'failed']], ['kanban.pipeline', ['done', 'failed']], ['condition', ['true', 'false']],
   ['switch', ['default']], ['script', ['done', 'failed']], ['http', ['done', 'failed']], ['parallel', ['out']],
   ['join', ['out']], ['human', ['approved', 'rejected', 'timeout']], ['notify', ['out']],
   ['memory.read', ['out']], ['memory.write', ['out']], ['wait', ['out']], ['output', []],
@@ -39,6 +40,7 @@ nodeRegistry['trigger.business']!.configSchema = z.object({
 });
 nodeRegistry.script!.configSchema = z.object({ bin: z.string().min(1), args: z.array(z.string()).default([]), cwd: z.string().optional(), timeoutMs: z.number().int().positive().default(30_000), env: z.array(z.string()).default([]) });
 nodeRegistry.http!.configSchema = httpNodeConfigSchema;
+nodeRegistry['kanban.pipeline']!.configSchema = kanbanPipelineNodeConfigSchema;
 nodeRegistry.human!.configSchema = z.object({ question: z.string().min(1), options: z.array(z.string().min(1)).default([]), timeoutMs: z.number().int().positive().optional() });
 nodeRegistry['memory.read']!.configSchema = z.object({ scope: z.enum(['agent', 'project', 'role', 'global']).optional(), query: z.string().default(''), agent: z.string().optional(), project: z.string().optional(), role: z.string().optional() });
 nodeRegistry['memory.write']!.configSchema = z.object({ text: z.string().min(1), kind: z.enum(['decision', 'pitfall', 'preference']).default('pitfall'), scope: z.enum(['agent', 'project', 'role', 'global']).default('agent'), agent: z.string().optional(), project: z.string().optional(), role: z.string().optional() });
@@ -67,6 +69,21 @@ export function workflowNodeSpec(type: string): NodeSpec | undefined {
       catch (error) { ctx.addIssue({ code: 'custom', message: error instanceof Error ? error.message : 'invalid plugin configuration' }); }
     }),
   };
+}
+
+/**
+ * A node type's config as a JSON schema, for an agent writing a workflow
+ * (`workflow_node_types`): the shape the daemon validates against. A rule zod
+ * cannot express in JSON (a cron check, a plugin's own validator) reads as
+ * "anything" there and is still enforced at publish. Undefined when the
+ * schema cannot be described at all.
+ */
+export function nodeConfigJsonSchema(spec: NodeSpec): Record<string, unknown> | undefined {
+  try {
+    return z.toJSONSchema(spec.configSchema, { io: 'input', unrepresentable: 'any' }) as Record<string, unknown>;
+  } catch {
+    return undefined;
+  }
 }
 
 export function workflowNodeSpecs(): NodeSpec[] {

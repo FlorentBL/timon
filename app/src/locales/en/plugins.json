@@ -201,7 +201,6 @@
     "containedMissing": "Not installed on this machine",
     "searchPlaceholder": "Search plugins…",
     "typesLabel": "Type",
-    "typesAll": "All",
     "gallery": "Screenshots",
     "prevSlide": "Previous image",
     "nextSlide": "Next image",
@@ -227,115 +226,115 @@
     "modules": {
       "@timon/db": {
         "label": "Database",
-        "description": "SQLite store and its cold archive. Everything else injects it so the schema is up to date before the first read."
+        "description": "Keeps your data on this machine."
       },
       "@timon/settings": {
         "label": "Settings",
-        "description": "Product settings page and the table other modules read from."
+        "description": "The settings page of Timon."
       },
       "@timon/http": {
         "label": "HTTP & stats",
-        "description": "Shared Express app, authentication of the UI proxy, and the stats dashboard."
+        "description": "Serves the interface and shows the activity figures."
       },
       "@timon/users": {
         "label": "Account",
         "description": "Your account, its sessions and the login screen."
       },
       "@timon/plugins": {
-        "label": "Plugin gallery",
-        "description": "Lists bundled modules and third-party packages, and writes their on/off state."
+        "label": "Marketplace",
+        "description": "Lets you see your plugins and modules, and turn them on or off."
       },
       "@timon/secrets-vault": {
         "label": "Secrets",
-        "description": "Sealed secrets vault. Values never leave the daemon in the clear."
+        "description": "Keeps your passwords and keys encrypted."
       },
       "@timon/ui-layout": {
         "label": "Layout",
-        "description": "The chrome of the app: nav, top bar, cockpit rails, overlay layer. Replaceable — it occupies the root slot."
+        "description": "Arranges the screens: menu, top bar and columns."
       },
       "@timon/ui-theme": {
         "label": "Theme",
-        "description": "Product colour tokens. Occupies the theme slot; switching it off leaves the chrome unpainted."
+        "description": "The colours of Timon."
       },
       "@timon/backends": {
         "label": "LLM providers",
-        "description": "Catalogue of language-model providers and their credentials."
+        "description": "Connects the AI providers your agents run on."
       },
       "@timon/agents": {
         "label": "Agents",
-        "description": "Agent roster, skills and MCP servers. Pages: /agents, /skills, /mcp."
+        "description": "Your agents, their skills and their connections."
       },
       "@timon/missions": {
         "label": "Missions",
-        "description": "Spawns, follows and records missions. Pages: /missions, /multichat, /messages."
+        "description": "Starts, follows and keeps your agents' conversations."
       },
       "@timon/projects": {
         "label": "Projects",
-        "description": "Project registry: cwd, roles, and the mapping from a folder to an agent."
+        "description": "Links your folders to projects and their agents."
       },
       "@timon/notifications": {
         "label": "Notifications",
-        "description": "In-app notification centre. The channel agents use to alert you."
+        "description": "Where your agents alert you inside Timon."
       },
       "@timon/chrome-extension": {
         "label": "Chrome extension",
-        "description": "Pairs the Timon extension for Chrome: a side panel to talk to your agents, pages you attach, and tabs you lend to an agent."
+        "description": "Talk to your agents from Chrome and lend them your tabs."
       },
       "@timon/web-push": {
         "label": "Web push",
-        "description": "System notifications on your phone, over Web Push. Needs the notification centre and VAPID keys."
+        "description": "Sends your notifications to your phone."
       },
       "@timon/memory": {
         "label": "Memory",
-        "description": "Long-term memory rules and the audit of what gets injected into missions."
+        "description": "What your agents remember from one conversation to the next."
       },
       "@timon/kanban": {
         "label": "Kanban",
-        "description": "Task board: code, review, merge, and the rest of the pipeline. Its « TO DO » column holds the ideas you park — the orchestrator never picks work up there."
+        "description": "Your agents' task board, with a TO DO column for your ideas."
       },
       "@timon/kanban-code": {
         "label": "Code pipeline",
-        "description": "Gives each code task its own git worktree and branch, then reviews and merges it. Needs the Git plugin."
+        "description": "Each code task works on its own copy of the project, then is reviewed and merged."
       },
       "@timon/git": {
         "label": "Git",
-        "description": "Your project's branches, checkout and GitHub remote, in the Git cards of the chat. Works with or without the Kanban; needs git on this machine."
+        "description": "Your project's Git branches and GitHub repository, next to the chat."
       },
       "@timon/todo-outcomes": {
         "label": "TODO outcomes",
-        "description": "Gives a TO DO idea an outcome and a public note for its author, announced through the todo_resolved event to the channel the idea came from. Turn on Idea outcomes in Settings to use it."
+        "description": "Records how an idea ended and tells the person who asked for it."
       },
       "@timon/routines": {
         "label": "Routines",
-        "description": "Scheduled jobs: cron-like routines that spawn missions on their own."
+        "description": "Starts work at set times."
       },
       "@timon/triggers": {
         "label": "Triggers",
-        "description": "Native triggers: a schedule, a webhook or an internal event runs a TO DO idea, an agent task or a notification."
+        "description": "Starts work on a schedule or when something happens."
       },
       "@timon/workflows": {
         "label": "Workflows",
-        "description": "Visual automation flows, runs and their full execution trace."
+        "description": "Draw a chain of steps and follow each run."
       },
       "@timon/dreams": {
         "label": "Dreams",
-        "description": "The overnight pass: improvement leads and opportunities the orchestrator proposes, and the project scoring that ranks them."
+        "description": "Overnight, suggests what to improve in your projects."
       },
       "@timon/agent-chat": {
         "label": "Agent chat",
-        "description": "One card, one agent's thread. Each instance picks its agent and the sub-agents listed under the avatar."
+        "description": "A card with one agent's conversation."
       },
       "@timon/resources-guard": {
         "label": "Resource guard",
-        "description": "Keeps mission cgroups from stacking. Requires systemd; without it, two daemons on the same machine kill each other."
+        "description": "Stops missions from overloading the machine."
       },
       "@timon/vault": {
         "label": "Vault",
-        "description": "Obsidian vault: the graph tile on the cockpit and the /brain disc."
+        "description": "Shows your Obsidian notes as a graph."
       },
       "@timon/grepai": {
         "label": "Grepai",
-        "description": "Semantic index of a project. Needs the grepai binary and systemd to keep the watcher alive."
+        "description": "Lets your agents search a project by meaning."
       },
       "@timon/docker-supervision": {
         "label": "Docker",
@@ -343,7 +342,7 @@
       },
       "@timon/browser-embedded": {
         "label": "Embedded browser",
-        "description": "Per-project Chromium with a persistent profile, published through Traefik."
+        "description": "A browser of its own for each project, inside Timon."
       },
       "@timon/browser-recording": {
         "label": "Browser recording",
@@ -359,35 +358,35 @@
       },
       "@timon/terminal-native": {
         "label": "Host terminal",
-        "description": "Opens the machine's terminal or file manager in a desktop window. Needs a graphical session."
+        "description": "Opens a terminal or the file manager on this machine."
       },
       "@timon/terminal-web": {
         "label": "Built-in terminal",
-        "description": "A terminal inside Timon — desktop, browser or phone — running a shell on this machine. Reserved to accounts allowed to open one."
+        "description": "A terminal inside Timon, for the accounts allowed to open one."
       },
       "@timon/ui-documents": {
         "label": "Documents in the chat",
-        "description": "Interactive HTML documents an agent, you or a plugin shows in a conversation, isolated from Timon in a sandboxed frame."
+        "description": "Shows interactive documents in a conversation, kept apart from the rest of Timon."
       },
       "@timon/orchestrator-self": {
         "label": "Daemon",
-        "description": "Restart and rebuild the orchestrator from the UI. Needs systemd."
+        "description": "Restart and rebuild Timon from the interface."
       },
       "@timon/web-app": {
         "label": "Web app",
-        "description": "Spawns the Next.js UI as a child of the daemon, instead of Compose."
+        "description": "Runs the web interface of Timon."
       },
       "@timon/telegram": {
         "label": "Telegram",
-        "description": "Inbound Telegram channel: talk to an agent from a chat."
+        "description": "Talk to an agent from Telegram."
       },
       "@timon/tts": {
         "label": "Speech",
-        "description": "Text-to-speech for mission output."
+        "description": "Reads answers aloud."
       },
       "@timon/gpt-live": {
         "label": "GPT-Live voice",
-        "description": "Live voice conversation with a mission, powered by OpenAI GPT-Live."
+        "description": "Talk out loud with a mission, through OpenAI GPT-Live."
       },
       "@timon/video-factory": {
         "label": "Video factory",
@@ -395,7 +394,11 @@
       },
       "@timon/updates": {
         "label": "Timon updates",
-        "description": "Shows a banner when a newer Timon is published for your channel, with its notes and the installer for your system. It reads a signed list on timon-ai.com and sends nothing about you; it can be turned off in the settings."
+        "description": "Tells you when a new version of Timon is out, without sending anything about you."
+      },
+      "@timon/marketplace": {
+        "label": "Plugin catalog",
+        "description": "The online plugin catalog. Turned off, Timon never contacts it."
       },
       "@timon/telemetry": {
         "label": "Usage statistics",
@@ -403,7 +406,7 @@
       },
       "@timon/machines": {
         "label": "Machines",
-        "description": "Pair other Timon machines with this one and keep their access in the vault, to switch the interface from one machine to another. Off until you turn it on."
+        "description": "Switch the interface between your Timon machines."
       },
       "@timon/company": {
         "label": "Company",
@@ -411,7 +414,7 @@
       },
       "@timon/agents-projects": {
         "label": "Agents · Projects",
-        "description": "Agents grouped by project. Can be disabled independently of the canvas."
+        "description": "Your agents grouped by project."
       },
       "@timon/bots": {
         "label": "TIMs",
@@ -431,7 +434,7 @@
       },
       "@timon/mcp-apps": {
         "label": "Official connectors",
-        "description": "The official connectors of the MCP tab: connect the remote MCP servers of GitHub, Linear, Notion and other publishers in one click."
+        "description": "Connect GitHub, Linear, Notion and other services to your agents in one click."
       },
       "@timon/google-connector": {
         "label": "Google for agents",
@@ -440,11 +443,22 @@
     },
     "install": {
       "sectionLabel": "Install a plugin",
-      "button": "Install a plugin",
       "reading": "Reading…",
+      "drop": {
+        "title": "Drop a plugin here",
+        "formats": "Folder, .tgz or .zip",
+        "chooseFolder": "Choose a folder",
+        "chooseArchive": "Choose an archive",
+        "sendArchive": "Send from this computer",
+        "reminder": "You will see its details before anything is installed",
+        "veil": "Drop to install this plugin",
+        "many": "Drop a single file.",
+        "format": "A plugin archive ends in .tgz or .zip.",
+        "folder": "A folder cannot be dropped: drop the plugin’s .tgz or .zip archive, or choose the folder.",
+        "unreadable": "The dropped file could not be read. Choose it with “Install a file” instead."
+      },
       "pickFolder": "Choose a plugin folder…",
       "pickArchive": "Choose a plugin archive (.tgz or .zip)…",
-      "hintDesktop": "A plugin folder, or its .tgz or .zip archive. You will see its details before anything is installed.",
       "available": "Found in the plugins folder, not installed ({count})",
       "previewFailed": "Could not read this plugin",
       "pickerFailed": "The file picker could not open.",
@@ -477,11 +491,42 @@
       "origin": {
         "upload": "an archive sent from this browser",
         "path": "a file on this computer",
-        "detected": "the plugins folder"
+        "detected": "the plugins folder",
+        "catalog": "the Timon plugin catalog"
       },
       "alreadyInstalled": "Version {version} is already installed. Installing replaces it.",
       "replacesPackage": "This id belonged to {pkg}, a different package that is no longer installed. Installing this one withdraws what {pkg} was granted: vault secrets, opened hosts, approvals. Its settings and stored data are deleted (secret settings must be typed again) and its data folder is moved to the trash. User connections go back to approval and their keys are deleted.",
-      "updatesUnsigned": "Update from an unsigned copy of this package: its data, settings and grants are kept.",
+      "replaced": {
+        "signedOverCopy": "This file is signed. It replaces the unsigned development copy installed here (version {version}); its data, settings and grants are kept.",
+        "signedOverFolder": "This file is signed. It replaces the unsigned development copy that runs here from a folder on this machine (version {version}): Timon stops using that folder, and its files stay as they are. The plugin's data, settings and grants are kept.",
+        "signedAfterUnsigned": "This file is signed. An unsigned development copy was installed here before: its data, settings and grants are kept.",
+        "overFolder": "Version {version} runs here from a folder on this machine. Once this file is installed, Timon stops using that folder; its files stay as they are."
+      },
+      "signedBy": {
+        "timon": {
+          "title": "Signed by Timon",
+          "body": "This file was signed with Timon's key and its content has not changed since. Once installed, the plugin runs inside Timon with the rights of your account."
+        },
+        "catalog": {
+          "title": "Signed by the Timon catalog",
+          "body": "This file was signed with the catalog's key and its content has not changed since. The signature does not say that a person reviewed its code. Once installed, the plugin runs inside Timon with the rights of your account. Only install plugins from authors you trust."
+        }
+      },
+      "asks": "What this plugin asks for",
+      "backTo": "Install a file",
+      "sameAgain": "Reinstall",
+      "update": "Update",
+      "blocked": "This file cannot be installed. See why",
+      "toAccept": "Accept the sensitive permissions first",
+      "running": "Another plugin is being installed. Try again once it is done.",
+      "textCut": "Only the beginning of this text is shown.",
+      "facts": {
+        "package": "Package",
+        "signature": "Signature",
+        "api": "Plugin interface",
+        "apiValue": "{needed} (this Timon has {current})",
+        "node": "Node"
+      },
       "childReplacesPackage": "{id}, brought by this bundle, takes an id that belonged to {pkg}, a different package that is no longer installed. Installing it withdraws what {pkg} was granted: vault secrets, opened hosts, approvals. Its settings and stored data are deleted (secret settings must be typed again) and its data folder is moved to the trash. User connections go back to approval and their keys are deleted.",
       "childrenAccess": {
         "title": "The plugins this bundle brings",
@@ -571,12 +616,24 @@
         "refused": "This program can never be run by a plugin.",
         "not-provider": "This plugin is not a provider.",
         "not-grantable": "A ticked secret cannot be granted from this sheet.",
-        "conflict": "The vault refused the grant: a secret of this name is already granted there. Resolve it on the Secrets page."
+        "conflict": "The vault refused the grant: a secret of this name is already granted there. Resolve it on the Secrets page.",
+        "unreviewed-acknowledgement-required": "This plugin was not reviewed by a person and asks for sensitive permissions: accept them on the install sheet first."
       },
       "pickFolderRemote": "Choose a plugin folder on the connected machine…",
       "pickArchiveRemote": "Choose a plugin archive on the connected machine…",
-      "uploadArchive": "Send an archive from this computer…",
-      "hintRemote": "A plugin folder or its .tgz or .zip archive on the machine this window is connected to, or an archive sent from this computer. You will see its details before anything is installed."
+      "uploadArchive": "Send an archive from this computer…"
+    },
+    "uninstall": {
+      "action": "Uninstall",
+      "title": "Uninstall {name}?",
+      "kept": "Its data and settings are kept: you get them back if you install this plugin again.",
+      "withdrawn": "It loses its access to your secrets, sites, accounts and missions, and its webhook secrets and connection keys are deleted.",
+      "left": "The agents it created stay. Its routines and triggers are switched off.",
+      "children": "{count, plural, one {This plugin is uninstalled with it: {names}.} other {These plugins are uninstalled with it: {names}.}}",
+      "done": "{name} was uninstalled.",
+      "stillAllowed": "Some access could not be removed and may still be in place for {names}. Check its connections and account links before you install it again.",
+      "unauthenticated": "Your session has expired. Sign in again.",
+      "forbidden": "Only the superadmin, signed in to the app, can uninstall a plugin."
     },
     "spawn": {
       "title": "Start missions",
@@ -590,6 +647,189 @@
         "denied": "Refused in timon.config.json (pluginPolicy.spawn.denied)",
         "none": "Not allowed: its missions are refused"
       }
+    },
+    "catalog": {
+      "publisher": "Published by {publisher}",
+      "beta": "Beta",
+      "trust": {
+        "official": "Official",
+        "verified": "Verified",
+        "community": "Community"
+      },
+      "trustHint": {
+        "official": "Made by the Timon team.",
+        "verified": "A person read its code, and the publisher's identity was checked.",
+        "community": "Automated checks only: no person has read its code yet."
+      },
+      "disclaimerTitle": {
+        "official": "Plugin by Timon",
+        "verified": "Third-party plugin, reviewed",
+        "community": "Unverified"
+      },
+      "disclaimer": {
+        "official": "Made by the Timon team. Once installed it runs inside Timon with the rights of your account.",
+        "verified": "A person reviewed this plugin before it entered the catalog, but Timon does not guarantee what it does. Once installed it runs inside Timon with the rights of your account.",
+        "community": "Timon checked this plugin automatically and signed it, but no person at Timon reviewed its code. Once installed it runs inside Timon with the rights of your account. Only install plugins from authors you trust."
+      },
+      "checksTitle": "Checked on this computer",
+      "checks": {
+        "indexSigned": "The catalog listing is signed by Timon and up to date",
+        "archiveDigest": "The download is identical to the one the catalog signed",
+        "packageSignature": "The files carry the catalog's signature ({keyId})",
+        "publisherSignature": "The publisher signed what they sent",
+        "notRevoked": "Not revoked",
+        "compatible": "Works with this Timon (Node {node})",
+        "reviewed": "Its code was reviewed by a person",
+        "automated": "Not reviewed by a person: automated checks only"
+      },
+      "permissionsTitle": "What it may do",
+      "permissionsNone": "Nothing beyond its own surface.",
+      "sensitive": "(sensitive)",
+      "permission": {
+        "httpOutbound": "Reach the internet",
+        "httpPublic": "Open pages anyone can reach, without signing in",
+        "httpPublicImages": "Show images from public addresses",
+        "hostExec": "Run programs on this computer",
+        "mcpIssue": "Give agents access to Timon's tools",
+        "mcpAttach": "Ask to connect its MCP servers to your agents",
+        "accountsActFor": "Act for an account that accepts it, even with nobody signed in",
+        "membershipSource": "Decide who can reach each project",
+        "missions": "Start, read or steer agent missions",
+        "kanban": "Read or change Kanban tasks",
+        "todos": "Read or change the TO DO notebook",
+        "triggers": "Read, change or fire triggers",
+        "routines": "Read or change routines",
+        "kanbanPipelines": "Read or change Kanban pipelines, or add steps to them",
+        "approvals": "See the approvals waiting on its own tasks",
+        "pipelines": "Read, change or run pipelines",
+        "notify": "Send you notifications",
+        "storage": "Keep its own data on this computer",
+        "settings": "Have settings of its own",
+        "secrets": "Use secrets from the vault",
+        "accounts": "Read or manage accounts",
+        "plugins": "Read or manage other plugins",
+        "system": "Read the state and logs of Timon",
+        "backup": "Read or manage backups",
+        "browser": "Use the built-in browser",
+        "docs": "Read Timon's documentation",
+        "license": "Read the licence",
+        "users": "Read the list of users",
+        "events": "Listen to or publish Timon's events",
+        "realtime": "Push live updates to the interface",
+        "usage": "Read or record usage",
+        "backends": "Read or add AI providers",
+        "workflows": "Read or run workflows",
+        "transports": "Add a way to carry messages",
+        "connections": "Read or manage connections to outside services",
+        "webhooks": "Receive calls from outside services",
+        "agents": "Read or manage agents",
+        "messages": "Read or send messages between agents",
+        "skills": "Read or change skills",
+        "mcpServers": "Read or change MCP servers",
+        "uiDocuments": "Read or show documents in the chat",
+        "questions": "Read or answer questions",
+        "notifications": "Read or change notifications",
+        "memory": "Read or change the agents' memory",
+        "projects": "Read or manage projects",
+        "series": "Read or manage task series",
+        "worktrees": "Read or manage worktrees",
+        "layout": "Read or propose interface layouts",
+        "chat": "Add media or commands to the chat",
+        "onboarding": "Read your onboarding answers",
+        "dictation": "Provide a dictation engine",
+        "forge": "Read or propose changes on code forges",
+        "google": "Use your Google connection"
+      },
+      "childrenTitle": "Also installed from the catalog",
+      "childGrantsLater": "Nothing is granted to it on this click: what it needs is asked for on its own page.",
+      "childAbsent": "Not in the catalog: the bundle installs without it.",
+      "childRefused": {
+        "revoked": "Revoked by the catalog: not installed.",
+        "other": "Not offered on this computer: not installed."
+      },
+      "requires": {
+        "api": "Requires a Timon newer than {version}.",
+        "node": "Requires Node {range}; this Timon runs plugins on Node {node}."
+      },
+      "errors": {
+        "catalog-off": "The plugin catalog is off on this Timon.",
+        "catalog-empty": "The plugin catalog has not been read yet. Try again in a moment.",
+        "not-in-catalog": "This plugin is not in the catalog.",
+        "version-not-found": "The catalog does not offer this version.",
+        "yanked": "Its publisher withdrew this version.",
+        "revoked": "The catalog revoked this plugin: it is not installed.",
+        "incompatible": "This version does not work with this Timon.",
+        "download-failed": "The plugin could not be downloaded. Check the connection and try again.",
+        "size-mismatch": "The download is not the size the catalog announced: it was discarded.",
+        "sha256-mismatch": "The download is not the one the catalog signed: it was discarded.",
+        "catalog-mismatch": "The package is not the one the catalog signed: it was discarded."
+      },
+      "unverifiedChild": "A plugin this bundle brings is unverified: checked automatically and signed by Timon, but not reviewed by a person.",
+      "unreviewedRisk": {
+        "title": "Sensitive permissions nobody reviewed",
+        "body": "No person at Timon reviewed this code, yet it asks for permissions that act on your work, not just read it:",
+        "accept": "I have read these permissions and accept them for a plugin nobody reviewed"
+      }
+    },
+    "discover": {
+      "tab": "Discover",
+      "installedTab": "Installed",
+      "updatesCount": "{count, plural, one {# update available} other {# updates available}}",
+      "off": "The plugin catalog is off on this Timon.",
+      "openPage": "Open the page of {name}",
+      "updateBadge": "Update {version}",
+      "installed": "Installed",
+      "installNamed": "Install {name}",
+      "trustLabel": "Trust",
+      "stateLabel": "On this computer",
+      "state": {
+        "available": "Not installed",
+        "installed": "Installed",
+        "update": "Updates"
+      },
+      "searchPlaceholder": "Search the catalog…",
+      "offline": "Offline: this is the catalog this computer kept.",
+      "stale": "The catalog could not be refreshed: this is the copy this computer kept.",
+      "retry": "Try again",
+      "notReadYet": "The catalog has not been read yet. It will show in a moment.",
+      "notReadOffline": "The catalog has never been read on this computer, and it is offline.",
+      "notReadFailed": "The catalog could not be read. Timon tries again by itself.",
+      "empty": "No plugin in the catalog yet.",
+      "refusal": {
+        "revoked": "Revoked by Timon: it cannot be installed.",
+        "yanked": "Withdrawn by its publisher.",
+        "incompatible": "Does not work with this Timon."
+      },
+      "updateAdds": "Update from {from} to {to}. This version asks for more than what was granted: {list}.",
+      "updateAddsNothing": "Update from {from} to {to}. It asks for nothing more than what was granted.",
+      "reverted": "Version {version} is back.",
+      "revertFailed": "The previous version could not be put back",
+      "install": "Install",
+      "updateTo": "Update to {version}",
+      "updateAsksMore": "Asks for new permissions",
+      "back": "Discover",
+      "pageStale": "The catalog could not be reached: this page is the copy kept on {date}.",
+      "previousKept": "Version {version} is kept on this computer.",
+      "revert": "Revert to {version}",
+      "noReadme": "This plugin has no README.",
+      "details": "Details",
+      "version": "Version",
+      "installedLabel": "Installed",
+      "published": "Published",
+      "size": "Size",
+      "license": "Licence",
+      "installs": "Installs",
+      "homepage": "Website",
+      "repository": "Source code",
+      "support": "Support",
+      "versions": "Versions",
+      "withdrawn": "Withdrawn",
+      "publisherVerified": "Identity verified by Timon",
+      "publisherInstalls": "{count, plural, one {# install} other {# installs}}",
+      "website": "Website",
+      "onCatalogSite": "Page on timon-ai.com",
+      "publisherPlugins": "{count, plural, =0 {Plugins} one {# plugin} other {# plugins}}",
+      "publisherNone": "No plugin of this publisher is in the catalog right now."
     },
     "team": {
       "unsigned": "Unsigned",
@@ -620,7 +860,6 @@
       "removeFailed": "The installation could not be removed: {reason}",
       "trashFailed": "{count, plural, one {This agent} other {These agents}} could not go to the trash: {names}",
       "members": "Team",
-      "insertsNone": "nothing: a team pack only creates agents",
       "cardLine": "{names} · {count, plural, =0 {not set up yet} one {in # project} other {in # projects}}",
       "from": "From {name} {version}",
       "fromDetail": "by {name} · installed {date}",
@@ -628,7 +867,7 @@
       "pickTitle": "Teams already installed",
       "pickDescription": "Pick an enabled team pack. Nothing is installed before the assistant's last step.",
       "pickEmpty": "No team pack is enabled.",
-      "pickBrowse": "Find one in Plugins",
+      "pickBrowse": "Find one in Marketplace",
       "pickLine": "{count, plural, one {# agent} other {# agents}} · {installed, plural, =0 {not set up yet} one {in # project} other {in # projects}}",
       "roles": "Roles",
       "rolesHint": "set on a new project the team creates",
@@ -783,6 +1022,18 @@
     "disabled": "Turned off"
   },
   "providerPage": {
+    "accountConnectors": {
+      "section": "claude.ai account connectors",
+      "title": "Connectors of my claude.ai account",
+      "remove": "Remove from Timon",
+      "restore": "Bring them back",
+      "status": {
+        "allowed": "Your Claude agents can use them.",
+        "blocked": "Blocked: no agent can use them.",
+        "removed": "Removed from Timon: they show nowhere.",
+        "locked": "Set by the environment or the configuration file."
+      }
+    },
     "models": {
       "title": "Models",
       "search": "Search models",

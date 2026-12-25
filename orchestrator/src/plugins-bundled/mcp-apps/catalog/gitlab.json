@@ -53,6 +53,7 @@
       "source": "https://simpleicons.org/?q=gitlab"
     }
   },
+  "palette": ["#E24329", "#FC6D26", "#FCA326"],
   "reviewed": {
     "on": "2026-11-04",
     "probe": "oauth: 401 then metadata and dynamic client registration accepted"

@@ -128,6 +128,13 @@ export const THEME_TOKENS_CSS = `
     --hl-builtin: #7ee787;
     --hl-deletion-bg: #67060c;
     --hl-addition-bg: #033a16;
+
+    /* A plugin's tile (.timon-plugin-tile): OKLCH lightness and chroma of
+     * the tile and of its glyph. The hue is its category's or its brand's. */
+    --timon-tile-l: 0.31;
+    --timon-tile-c: 0.05;
+    --timon-glyph-l: 0.84;
+    --timon-glyph-c: 0.09;
 }
 
 :root.light {
@@ -199,5 +206,10 @@ export const THEME_TOKENS_CSS = `
     --hl-builtin: #116329;
     --hl-deletion-bg: #ffebe9;
     --hl-addition-bg: #dafbe1;
+
+    --timon-tile-l: 0.89;
+    --timon-tile-c: 0.045;
+    --timon-glyph-l: 0.45;
+    --timon-glyph-c: 0.1;
 }
 `;

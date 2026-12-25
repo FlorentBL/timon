@@ -22,6 +22,9 @@ import { redactDeep } from '../secrets/redact.js';
 import { scriptNodeApproval, scriptNodeDenied } from './nodes/script.js';
 import { runHttpNode } from './nodes/http.js';
 import { prepareWorkflowCoordinator, reportToWorkflowCoordinator } from './coordinator.js';
+import { kanbanPipelineNodeConfigSchema } from './nodes/kanban-pipeline-config.js';
+import { chainTasksOf, kanbanChainEnd, kanbanPipelineReasonText, startKanbanPipeline, type KanbanPipelineOutput } from './nodes/kanban-pipeline.js';
+import { awaitChainBarriers } from '../chain-barrier.js';
 
 /** Per loop edge: how many times it was followed, whether its budget ran out,
  * and which attempt of its source was last weighed (so one outcome counts once). */
@@ -528,6 +531,18 @@ async function runNode(runId: string, nodeId: string, attempt: number, definitio
         });
         break;
       }
+      case 'kanban.pipeline': {
+        // The root task only: the chain runs on the board, and the node waits
+        // for its end (`settleKanbanPipelineNodes`), like a person's answer.
+        const run = dbApi.getWorkflowRun(runId)!;
+        const config = kanbanPipelineNodeConfigSchema.parse(node.config);
+        const started = startKanbanPipeline({ config, context: context as unknown as Record<string, unknown>, ownerUserId: run.owner_user_id, runId });
+        const ofNode = { pipeline: config.pipeline, project: config.project };
+        if (started.ok) { status = 'waiting'; output = { taskId: started.taskId, ...ofNode }; break; }
+        status = 'error'; port = 'failed'; error = kanbanPipelineReasonText(started.reason);
+        output = { taskId: null, ...ofNode, outcome: 'failed', reason: started.reason } satisfies KanbanPipelineOutput;
+        break;
+      }
       case 'agent': case 'skill': {
         const run = dbApi.getWorkflowRun(runId)!;
         const workflow = dbApi.getWorkflow(run.workflow_id)!;
@@ -603,6 +618,62 @@ export async function reconcile() {
     }
     await advance(row.id);
   }
+  // Catch-up: a chain that ended while the daemon was down, or whose end no
+  // event announced (a chaining replayed by the reconcile sweep).
+  await settleKanbanPipelineNodes();
+}
+
+/**
+ * Resumes every `kanban.pipeline` node whose chain has ended: `done` once it
+ * reached its terminal step, `failed` once it stopped for good
+ * (`kanbanChainEnd`). Called on the task events that can end a chain
+ * (`scheduleKanbanPipelineCheck`) and by `reconcile`. A closing whose
+ * chaining is on its way is waited for first, so its next step exists when
+ * the chain is judged. Never twice: `finishAgentNode` only moves a node still
+ * `waiting`, synchronously.
+ */
+export async function settleKanbanPipelineNodes(): Promise<void> {
+  const waiting = db.prepare(
+    `SELECT n.run_id, n.node_id, n.attempt, n.output FROM workflow_run_nodes n JOIN workflow_runs r ON r.id = n.run_id
+      WHERE n.status = 'waiting' AND r.status IN ('running','waiting') AND n.output LIKE '%"taskId"%'`,
+  ).all() as Array<Pick<WorkflowRunNodeRow, 'run_id' | 'node_id' | 'attempt' | 'output'>>;
+  for (const row of waiting) {
+    let definition: WorkflowDefinition;
+    try { ({ definition } = load(row.run_id)); } catch { continue; }
+    if (definition.nodes.find((item) => item.id === row.node_id)?.type !== 'kanban.pipeline') continue;
+    const started = parseJson(row.output, {}) as { taskId?: unknown; pipeline?: unknown; project?: unknown };
+    if (typeof started.taskId !== 'string') continue;
+    const taskId = started.taskId;
+    await awaitChainBarriers(chainTasksOf(taskId).map((task) => task.id), 60_000);
+    const end = kanbanChainEnd(taskId);
+    if (end.state === 'running') continue;
+    const current = latestNodes(dbApi.listWorkflowRunNodes(row.run_id)).find((item) => item.node_id === row.node_id);
+    if (current?.attempt !== row.attempt || current.status !== 'waiting') continue;
+    const base = { taskId, pipeline: String(started.pipeline ?? ''), project: String(started.project ?? '') };
+    if (end.state === 'done') {
+      const output: KanbanPipelineOutput = { ...base, outcome: 'done', ...(end.mergedSha ? { mergedSha: end.mergedSha } : {}), ...(end.output ? { output: end.output } : {}) };
+      finishAgentNode(row.run_id, row.node_id, 'ok', null, output, 'done');
+    } else {
+      const output: KanbanPipelineOutput = { ...base, outcome: 'failed', reason: end.reason };
+      finishAgentNode(row.run_id, row.node_id, 'error', kanbanPipelineReasonText(end.reason), output);
+    }
+  }
+}
+
+let pipelineCheck: Promise<void> | null = null;
+let pipelineCheckAgain = false;
+
+/** One check at a time, run after the current event tick: a burst of task
+ *  events (a chain creating its next step) asks for one more pass, not ten. */
+export function scheduleKanbanPipelineCheck(): void {
+  if (pipelineCheck) { pipelineCheckAgain = true; return; }
+  pipelineCheck = new Promise<void>((resolve) => setImmediate(resolve))
+    .then(settleKanbanPipelineNodes)
+    .catch((error: Error) => console.error(`[workflows] pipeline node check failed: ${error.message}`))
+    .finally(() => {
+      pipelineCheck = null;
+      if (pipelineCheckAgain) { pipelineCheckAgain = false; scheduleKanbanPipelineCheck(); }
+    });
 }
 
 function finishAgentNode(runId: string, nodeId: string, status: 'ok' | 'error' | 'timeout', error: string | null, output: unknown = {}, port = 'failed') {

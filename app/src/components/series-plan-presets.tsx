@@ -24,7 +24,7 @@ import { AnchoredPopover } from '@/components/anchored-popover';
 import { usePlanPresets } from '@/hooks/use-plan-presets';
 import { modelLabel, type BackendCatalog } from '@/lib/backends';
 import {
-  PLAN_PRESET_NAME_MAX, planPresetNameKey, presetPairsFor, validPlanPresetName,
+  PLAN_PRESET_NAME_MAX, planPresetNameKey, presetPairsFor, presetPipeline, validPlanPresetName,
   type PlanPreset, type PlanPresetPair, type PlanPresetRoles, type PresetOrphan,
 } from '@/lib/plan-presets';
 import { t } from '@/lib/i18n';
@@ -53,10 +53,29 @@ function describe(catalog: BackendCatalog, roles: readonly SeriesPlanRole[], pai
 }
 
 type Notice =
-  | { kind: 'applied' | 'none'; name: string; column: PresetColumn; orphans: PresetOrphan[] }
+  | {
+    kind: 'applied' | 'none';
+    name: string;
+    column: PresetColumn;
+    orphans: PresetOrphan[];
+    /** The pipeline the preset named is gone: what was used instead. */
+    missingPipeline?: { id: string; fallback: string };
+  }
   | null;
 
-const ALL_ROLES: readonly SeriesPlanRole[] = ['orchestrator', 'mission', 'code', 'review', 'merge', 'doc'];
+const ALL_ROLES: readonly SeriesPlanRole[] = ['orchestrator', 'mission', 'code', 'review', 'merge', 'doc', 'research', 'chore'];
+
+/** How a bar reads the pipeline a preset names (`PlanPresetBar.pipelines`). */
+export type PresetPipelines = {
+  /** The ids the card lists; null while the list is not read. */
+  known: readonly string[] | null;
+  /** What a preset naming a deleted pipeline falls back to. */
+  fallback: string;
+  /** The roles each column takes once that pipeline is chosen. */
+  rolesFor: (id: string) => Record<PresetColumn, readonly SeriesPlanRole[]>;
+  /** A pipeline's name, as the card shows it. */
+  nameOf: (id: string) => string;
+};
 
 type BarPopover =
   | { kind: 'apply'; id: string }
@@ -67,13 +86,18 @@ export function PlanPresetBar({
   catalog,
   roles,
   onApply,
+  pipelines,
   disabled,
 }: {
   catalog: BackendCatalog;
   /** The roles of the chosen mode each column can take. `main` leaves out a role whose primary model is not editable here. */
   roles: Record<PresetColumn, readonly SeriesPlanRole[]>;
-  /** Puts `pairs` on `column`; a role absent from `pairs` keeps its value. */
-  onApply: (column: PresetColumn, pairs: Partial<Record<SeriesPlanRole, PlanPresetPair>>) => void;
+  /** Puts `pairs` on `column`; a role absent from `pairs` keeps its value.
+   *  `pipeline`: the one the preset selects, when it names one. */
+  onApply: (column: PresetColumn, pairs: Partial<Record<SeriesPlanRole, PlanPresetPair>>, pipeline?: string) => void;
+  /** Where a preset may select a pipeline (the Kanban); absent elsewhere,
+   *  where a preset only ever sets models. */
+  pipelines?: PresetPipelines;
   disabled: boolean;
 }) {
   const { presets, ready, rename, remove } = usePlanPresets();
@@ -94,10 +118,17 @@ export function PlanPresetBar({
 
   function apply(preset: PlanPreset, column: PresetColumn) {
     close();
-    const { pairs, orphans } = presetPairsFor(preset, roles[column], catalog);
+    // The pipeline first: its roles are the ones the pairs go to. A deleted
+    // one falls back, and the notice says so.
+    const target = pipelines ? presetPipeline(preset, pipelines.known, pipelines.fallback) : { missing: null };
+    const targetRoles = target.pipeline !== undefined ? pipelines!.rolesFor(target.pipeline) : roles;
+    const { pairs, orphans } = presetPairsFor(preset, targetRoles[column], catalog);
     const applicable = Object.keys(pairs).length > 0;
-    if (applicable) onApply(column, pairs);
-    setNotice({ kind: applicable ? 'applied' : 'none', name: preset.name, column, orphans });
+    if (applicable || target.pipeline !== undefined) onApply(column, pairs, target.pipeline);
+    setNotice({
+      kind: applicable ? 'applied' : 'none', name: preset.name, column, orphans,
+      ...(target.missing ? { missingPipeline: { id: target.missing, fallback: pipelines!.nameOf(pipelines!.fallback) } } : {}),
+    });
   }
 
   function submitRename(id: string) {
@@ -113,9 +144,10 @@ export function PlanPresetBar({
 
   return (
     <div className="flex flex-col gap-1" data-testid="preset-bar">
-      <div className="flex min-w-0 items-center gap-1.5">
-        <span className="shrink-0 text-[10px] uppercase tracking-wide text-muted-foreground">{t('taskForm.seriesPlan.presets.label')}</span>
-        <div className="flex min-w-0 flex-1 items-center gap-1 overflow-x-auto" data-testid="preset-chips">
+      <div className="flex min-w-0 items-start gap-1.5">
+        <span className="shrink-0 pt-1 text-[10px] uppercase tracking-wide text-muted-foreground">{t('taskForm.seriesPlan.presets.label')}</span>
+        {/* Wraps onto a second line rather than scroll out of the panel. */}
+        <div className="flex min-w-0 flex-1 flex-wrap items-center gap-1" data-testid="preset-chips">
           {ready && presets.length === 0 && (
             <span className="truncate text-[10.5px] text-muted-foreground">{t('taskForm.seriesPlan.presets.empty')}</span>
           )}
@@ -131,7 +163,11 @@ export function PlanPresetBar({
                   setError(null);
                   setPopover((prev) => (prev?.kind === 'apply' && prev.id === preset.id ? null : { kind: 'apply', id: preset.id }));
                 }}
-                title={t('taskForm.seriesPlan.presets.applyTitle', { name: preset.name, roles: describe(catalog, shown, preset.roles) })}
+                title={preset.pipeline && pipelines
+                  ? t('taskForm.seriesPlan.presets.applyTitlePipeline', {
+                    name: preset.name, roles: describe(catalog, ALL_ROLES, preset.roles), pipeline: pipelines.nameOf(preset.pipeline),
+                  })
+                  : t('taskForm.seriesPlan.presets.applyTitle', { name: preset.name, roles: describe(catalog, shown, preset.roles) })}
                 className={cn(SMALL_BUTTON, 'max-w-[140px] pr-1', VEIL_HOVER)}
                 data-preset-apply
               >
@@ -161,6 +197,11 @@ export function PlanPresetBar({
       {notice && (
         <div role="status" className="flex flex-col gap-0.5 px-0.5 text-[10.5px] leading-snug text-muted-foreground" data-testid="preset-notice">
           <span>{t(`taskForm.seriesPlan.presets.notice.${notice.kind}`, { name: notice.name, column: t(`taskForm.seriesPlan.presets.columnIn.${notice.column}`) })}</span>
+          {notice.missingPipeline && (
+            <span data-testid="preset-pipeline-missing">
+              {t('taskForm.seriesPlan.presets.notice.pipelineMissing', { id: notice.missingPipeline.id, fallback: notice.missingPipeline.fallback })}
+            </span>
+          )}
           {notice.orphans.length > 0 && (
             <span
               data-testid="preset-orphans"
@@ -284,6 +325,7 @@ export function PresetSaveButton({
   column,
   roles,
   picks,
+  pipeline,
   disabled,
 }: {
   catalog: BackendCatalog;
@@ -292,6 +334,9 @@ export function PresetSaveButton({
   roles: readonly SeriesPlanRole[];
   /** The matrix's selections, keyed `${role}:main` / `${role}:fallback`. */
   picks: Readonly<Record<string, PlanPresetPair>>;
+  /** The pipeline the roles are chosen for, stored with them: applying the
+   *  preset selects it again. Absent outside the Kanban. */
+  pipeline?: { id: string; name: string };
   disabled: boolean;
 }) {
   const { presets, ready, save } = usePlanPresets();
@@ -329,7 +374,7 @@ export function PresetSaveButton({
       setOpen({ confirm: true });
       return;
     }
-    if (!save(name, current)) {
+    if (!save(name, current, pipeline?.id)) {
       setError(t('taskForm.seriesPlan.presets.saveRefused'));
       setOpen({ confirm: false });
       return;
@@ -378,6 +423,7 @@ export function PresetSaveButton({
         <div className="text-[10.5px] font-medium text-foreground">{t('taskForm.seriesPlan.presets.saveTitle', { column: columnName })}</div>
         <div className="text-[10.5px] leading-snug text-muted-foreground" data-testid="preset-save-preview">
           {describe(catalog, roles, current)}
+          {pipeline && <span className="block">{t('taskForm.seriesPlan.presets.forPipeline', { name: pipeline.name })}</span>}
         </div>
         {open?.confirm ? (
           <div className="flex flex-col gap-1.5" data-testid="preset-overwrite">

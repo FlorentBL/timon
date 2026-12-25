@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { nextHeaderScrollState, topbarSlideFrames, TOPBAR_SLIDE, LOCK_MS, type HeaderScrollState } from './header-scroll';
+import { isThreadEnd, nextHeaderScrollState, threadUpTravel, topbarSlideFrames, TOPBAR_SLIDE, LOCK_MS, REVEAL_TRAVEL, type HeaderScrollState } from './header-scroll';
 
 const start: HeaderScrollState = { hidden: false, lockUntil: 0, lastY: 0, upTravel: 0 };
 
@@ -45,4 +45,20 @@ test('the phone header slides the bar and what follows it by the same distance, 
   assert.deepEqual(open.bar.map((k) => k.transform), ['translateY(-100%)', 'translateY(0)']);
   assert.deepEqual(open.follower.map((k) => k.transform), ['translateY(-44px)', 'translateY(0)']);
   assert.ok(Number(TOPBAR_SLIDE.duration) < LOCK_MS, 'the slide ends inside the scroll lock');
+});
+
+test('a thread that gets shorter under a reader at its end does not count as a scroll-up', () => {
+  // 3000 px of thread, read at the end: the answer replaces its streamed text, 200 px shorter.
+  assert.equal(threadUpTravel(0, -200, 0), 0);
+  assert.equal(threadUpTravel(20, -200, 0.6), 0, 'a fraction of a pixel is still the end');
+  assert.equal(isThreadEnd(0.6), true);
+  assert.equal(isThreadEnd(12), false);
+});
+
+test('pulling a thread up from its end still adds up to the distance that brings the bar back', () => {
+  let travel = 0;
+  let fromEnd = 0;
+  for (let i = 0; i < 4; i += 1) { fromEnd += 10; travel = threadUpTravel(travel, -10, fromEnd); }
+  assert.ok(travel >= REVEAL_TRAVEL);
+  assert.equal(threadUpTravel(travel, 5, fromEnd), 0, 'and any move down starts it over');
 });

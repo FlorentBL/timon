@@ -1,0 +1,47 @@
+
+
+## Shared dependencies — mandatory safety rule
+
+Installed package node_modules directories are shared through links to `<repo>`. The worktree isolates source code, not these dependencies. Do NOT run `npm ci`, `npm install`, `npm rebuild` or `electron-rebuild` in this worktree: they can erase or overwrite the live repository's dependencies and stop the daemon and running missions. This overrides generic installation advice. Run typechecks and tests from each package with its local tools: its own `typecheck` and `test` scripts when it has them (`npm run typecheck`, `npm test`), because their pre-steps generate files git ignores, which a fresh worktree does not have; otherwise its local tsc (`npx tsc --noEmit`). Never use a global TypeScript compiler. If dependencies are missing, report the missing prerequisite instead of installing them.
+
+## Your task: merge the job's branch into <target>
+
+This `merge` task merges no task branch. The job's work is already in its branch `feat/exporter`; you merge that branch into `<target>`, on this machine. Never push, never force, never rewrite a commit.
+
+You have YOUR worktree: `<merger-worktree>` (branch `timon/merge/<localTask>`, on `feat/exporter`). The main repo (`<repo>`) has ONE working directory shared by every agent: run no command that writes there except the single move of step 3.
+
+1. **Merge**, in your worktree, on a detached copy of the target:
+
+```bash
+git checkout --detach <target>
+git merge --no-ff -m "merge: integrate feat/exporter into <target>" feat/exporter
+```
+
+   Resolve a conflict here (`git commit --no-edit` keeps the message), then run the checks of the packages the job touched.
+
+2. **Check** that the merge carries the branch: `git merge-base --is-ancestor feat/exporter HEAD` must succeed.
+
+3. **Move `<target>`** to your merge. The main repo is on `feat/other`, NOT on the base `<target>`: a fast-forward done IN that repo would move the user's position, not the base. Move the base **by reference**, without touching the working directory, with ONE command:
+
+```bash
+git -C <repo> push . $(git rev-parse HEAD):refs/heads/<target>
+```
+
+`push .` only accepts a fast-forward. If it refuses (`<target>` moved while you were working), go back to YOUR worktree, `git merge --no-edit -m "merge: bring <target> into the task branch" <target>`, resolve, then try again. If it refuses because `<target>` is checked out in another worktree, do not work around it: `timon task block` with the reason. Never force, never `git checkout <target>` or `git merge` in the main repo.
+
+Check the move before reporting anything — both shas must be equal:
+
+```bash
+git -C <repo> rev-parse <target>
+git rev-parse HEAD
+```
+
+If they differ, the base did not move: do not close as merged.
+
+4. **Close** with the target's FULL sha. The daemon checks that it is in `<target>` and carries `feat/exporter`, then lands the job: its TO DO ideas close and its doc task is created.
+
+```bash
+timon task done <TASK_ID> --merged-sha "$(git -C <repo> rev-parse <target>)" --comment "feat/exporter merged into <target>"
+```
+
+Then `git checkout timon/merge/<localTask>` to leave your worktree on its branch. A conflict you cannot resolve cleanly → `timon task block <TASK_ID> --reason "<the conflict>"`.

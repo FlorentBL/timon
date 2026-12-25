@@ -66,6 +66,7 @@ import {
   canonicalizePermissionMode, RESTRICTED, taskOverrideRefusal,
 } from '../users/privileged-overrides.js';
 import { scopedDb } from '../users/scoped-db.js';
+import { humanStepCloseRefusal } from '../human-step.js';
 import { closeTask, codeCloseRefusal, effectiveMergeSha, mergeCloseRefusal, mergedShaRefusal, pullRequestCloseRefusal } from '../plugins-bundled/kanban/routes.js';
 import {
   backendRefusal, isPlausibleGitRef, pipelineRefusal, planGroupRefusal, projectRefusal,
@@ -532,6 +533,9 @@ export function tasksFor(scope: TaskCallerScope): ScopedTasks {
         }
         status = wanted as TaskRow['status'];
       }
+      // A person's step closes through its assignee's form alone.
+      const personOnly = status === 'DONE' ? humanStepCloseRefusal(task) : null;
+      if (personOnly) throw new PluginTaskError('forbidden', personOnly, 'human_step_form_only');
       // Putting a RUNNING task back in the queue would dispatch it a second time
       // on the same worktree while its mission is still alive.
       if (!mirror && status === 'PENDING' && task.status === 'IN_PROGRESS') {
@@ -613,6 +617,10 @@ export function tasksFor(scope: TaskCallerScope): ScopedTasks {
       if (input.mergedSha !== undefined && (!text(input.mergedSha) || !MERGED_SHA.test(input.mergedSha))) {
         throw new PluginTaskError('invalid', 'mergedSha must be 7-40 hex chars');
       }
+      // A person's step closes through its assignee's form alone: not through
+      // a plugin, whatever its write access to the task.
+      const personOnly = humanStepCloseRefusal(task);
+      if (personOnly) throw new PluginTaskError('forbidden', personOnly, 'human_step_form_only');
       const shaRefusal = input.mergedSha ? mergedShaRefusal(task, input.mergedSha) : null;
       if (shaRefusal) throw new PluginTaskError('invalid', shaRefusal);
       const prRefusal = pullRequestCloseRefusal(task);

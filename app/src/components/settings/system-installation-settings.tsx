@@ -461,7 +461,7 @@ function DataGroup({ info }: { info: SystemInfo }): ReactElement {
 
 function Group({ title, children }: { title: string; children: ReactNode }): ReactElement {
   return (
-    <div className="rounded-xl bg-muted/40 px-4 py-3">
+    <div className="rounded-xl bg-panel/40 px-4 py-3">
       <h3 className="mb-2 text-[14px] font-semibold tracking-[-0.01em]">{title}</h3>
       <div className="space-y-2">{children}</div>
     </div>

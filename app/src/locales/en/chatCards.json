@@ -1,5 +1,6 @@
 {
   "chatCards": {
+    "mcpAccountConnectorsBlocked": "Account connectors are blocked for every agent. Change it at the bottom of Marketplace → MCP connectors.",
     "mcpEmpty": "No MCP servers. Add some from",
     "mcpNoAccountConnectors": "Block all account connectors",
     "mcpExternalToggle": "turn it off to deny it with --disallowedTools",

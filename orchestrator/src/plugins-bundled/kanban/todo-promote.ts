@@ -9,7 +9,8 @@
  */
 import { randomUUID } from 'node:crypto';
 import { z } from 'zod';
-import { PIPELINES, dbApi, isTaskType, type DbViewer, type ProjectTodoRow, type TaskType } from '../../db.js';
+import { dbApi, isTaskType, type DbViewer, type ProjectTodoRow, type TaskType } from '../../db.js';
+import { PIPELINES } from '../../pipeline-modes.js';
 import { loadConfig } from '../../agent-config.js';
 import { gitTaskRefusal, isPlausibleGitRef } from '../../task-git.js';
 import { taskIntegrationBaseRefusal } from '../../task-landing.js';

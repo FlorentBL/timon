@@ -20,6 +20,11 @@
  */
 import type { TaskRow } from './db.js';
 import { daemonMessage, type DaemonMessage } from './daemon-message.js';
+import { builtinDefinitionFor } from './pipeline-modes.js';
+import {
+  entryStepOf, hasPartStepOfKind, partStepById, reachedTerminal, stepOutcome, type StepOutcome,
+} from './pipeline-evaluator.js';
+import { decidesOutcome, isHumanStepKind, type PipelineDefinition, type PipelineStep, type StepEvent } from './pipeline-definition.js';
 import { parseReviewVerdict } from './review-verdict.js';
 
 /** Result of the evaluation of a task's deps.
@@ -51,13 +56,14 @@ const SATISFIED: DepGate = { ok: true };
  *  fixtures without fabricating a complete SQLite row. `iteration` and
  *  `verification_root_id` are optional: a dep outside a verification chain
  *  (code task created by hand, chore…) does not carry them. */
-type GatedTask = Pick<TaskRow, 'type' | 'deps'> & Partial<Pick<TaskRow, 'base_branch' | 'landing'>>;
+type GatedTask = Pick<TaskRow, 'type' | 'deps'> &
+  Partial<Pick<TaskRow, 'base_branch' | 'landing' | 'parent_task_id' | 'verification_root_id' | 'chain_step_id'>>;
 type DepTask = Pick<TaskRow, 'id' | 'type' | 'status' | 'done_comment'> &
   Partial<
     Pick<
       TaskRow,
-      'iteration' | 'verification_root_id' | 'pipeline' | 'branch_name' | 'worktree_path' | 'deps' | 'updated_at'
-      | 'merged_commit_sha' | 'base_branch' | 'integration_mode'
+      'iteration' | 'verification_root_id' | 'parent_task_id' | 'pipeline' | 'branch_name' | 'worktree_path' | 'deps' | 'updated_at'
+      | 'merged_commit_sha' | 'base_branch' | 'integration_mode' | 'chain_step_id'
     >
   >;
 
@@ -79,6 +85,41 @@ const ALWAYS_LOCAL: LandingLookup = () => 'local';
 type ChainLookup = (rootId: string) => DepTask[];
 
 const NO_CHAIN: ChainLookup = () => [];
+
+/** The definition a `code` dependency's chain follows. Injected, like the
+ *  chain lookups: the frozen copy lives in SQLite. */
+export type DefinitionLookup = (dep: DepTask) => PipelineDefinition;
+
+/** The dependency's OWN pipeline, built-ins only: what this gate has always
+ *  read (see `codeChainGate`). */
+const BUILTIN_OF_ROW: DefinitionLookup = (dep) => builtinDefinitionFor(dep.pipeline);
+
+/** Where a dependency stands on a person's approval (`approved_by_human`,
+ *  `chain-approval.ts` `depApprovalOf`): its own step's (null when that step
+ *  waits for none), and, for a `code` dependency, its chain's terminal
+ *  step's. */
+export type DepApproval = {
+  own: 'unasked' | 'pending' | 'approved' | 'changes_requested' | null;
+  terminal: 'none' | 'not_asked' | 'asked' | 'approved';
+};
+/** Injected: the approvals live in SQLite. Default: none, as before approvals
+ *  existed. */
+export type ApprovalLookup = (dep: DepTask) => DepApproval;
+const NO_APPROVAL: ApprovalLookup = () => ({ own: null, terminal: 'none' });
+
+/** The user pipeline chain a dependency stands in: its root's frozen copy and
+ *  the root's id. Null for a built-in chain, a chain with no frozen copy, and
+ *  a task outside any chain. Injected: the copy lives in SQLite. Default:
+ *  none, as before user pipelines existed. */
+export type UserChainLookup = (dep: DepTask) => { definition: PipelineDefinition; rootId: string } | null;
+const NO_USER_CHAIN: UserChainLookup = () => null;
+
+/** How a finished step of a user pipeline's chain left. Injected: a person's
+ *  step is read from its settlement, which lives in SQLite
+ *  (`human-step.ts` `chainStepOutcome`). Default: its task's comment. */
+export type OutcomeLookup = (kind: string, task: DepTask, step?: PipelineStep) => StepOutcome;
+const OUTCOME_OF_COMMENT: OutcomeLookup = (kind, task, step) =>
+  stepOutcome(kind, { done_comment: task.done_comment, merged_commit_sha: task.merged_commit_sha ?? null }, step);
 
 /** Other reviews living on the same state of the code as `dep`: same verification
  *  chain, iteration >= its own.
@@ -140,6 +181,8 @@ function verdictGate(review: DepTask): DepGate | null {
 function chainWait(
   dep: DepTask,
   chainTasks: DepTask[],
+  reviewed = true,
+  definition?: PipelineDefinition,
 ): { reason: string; awaitingRepairSince?: number; awaitingRepairOf?: { reviewId: string; codeId: string } } {
   const reviews = chainTasks.filter((t) => t.type === 'review');
   const codes = chainTasks.filter((t) => t.type === 'code');
@@ -147,6 +190,20 @@ function chainWait(
   const newestCode = codes.filter((t) => (t.iteration ?? 1) === lastIter && t.status !== 'DONE')[0];
   if (newestCode) {
     return { reason: `code ${dep.id} DONE, but repair iteration ${lastIter} (${newestCode.id}) is ${newestCode.status}` };
+  }
+  // A user pipeline's chain waiting for a person (a step after a refused
+  // review, after a skipped one, anywhere): a wait with no limit, the person
+  // or the step's own deadline ends it, never a repair round.
+  const rootId = dep.verification_root_id ?? dep.id;
+  const user = definition && !definition.builtin ? definition : undefined;
+  const person = user
+    ? [...chainTasks].reverse().find((t) => t.status !== 'DONE' && isHumanStepKind(partStepById(user, stepIdOfChainTask(t, rootId, user))?.kind ?? ''))
+    : undefined;
+  if (person) return { reason: `step ${person.chain_step_id ?? '?'} (${person.id}) of the chain of code ${dep.id} waits for a person` };
+  // A pipeline with no review step merges the code task itself.
+  if (!reviewed) {
+    const merge = latestMerge(chainTasks, codes.filter((t) => (t.iteration ?? 1) === lastIter));
+    return { reason: merge ? `merge ${merge.id} of code ${dep.id} is ${merge.status}` : `code ${dep.id} DONE, its merge has not been created yet` };
   }
   const latest = reviews.filter((t) => (t.iteration ?? 1) === lastIter);
   if (latest.length === 0) {
@@ -157,6 +214,14 @@ function chainWait(
   const refused = latest.find((t) => parseReviewVerdict(t.done_comment).verdict !== 'pass');
   if (refused) {
     const { verdict } = parseReviewVerdict(refused.done_comment);
+    // The step a refused review of a user pipeline leads to on `fail`: only a
+    // code step is the repair round the stall limit waits for. Another step
+    // (a person's, a merge) is the chain going on, read from its own tasks.
+    const reviewStep = user ? partStepById(user, stepIdOfChainTask(refused, rootId, user)) : undefined;
+    const failsTo = user && reviewStep ? partStepById(user, reviewStep.on.fail) : undefined;
+    if (verdict === 'changes_requested' && failsTo && failsTo.kind !== 'code') {
+      return { reason: `review ${refused.id} of code ${dep.id} requested changes, its chain goes on to step ${failsTo.id}` };
+    }
     return verdict === 'changes_requested'
       ? {
           reason: `review ${refused.id} of code ${dep.id} requested changes, waiting for the repair iteration`,
@@ -185,12 +250,131 @@ function latestMerge(chainTasks: DepTask[], reviews: DepTask[]): DepTask | undef
   return merges.find((m) => m.status === 'DONE') ?? merges[merges.length - 1];
 }
 
-/** Code-only pipelines integrate without a chained merge. Mirrors
- *  `isCodeOnlyPipeline` (db.ts), not imported to keep this module SQLite-free:
- *  only an explicitly recognised value disables the guard, anything else
- *  (null, 'full', a typo) is the full pipeline. */
-function isCodeOnlyPipeline(pipeline: string | null | undefined): boolean {
-  return pipeline === 'code-self' || pipeline === 'code-group';
+/**
+ * The step of a user pipeline a task of `dep`'s chain stands for: the one
+ * the daemon recorded on it, the entry step for the root, else, for a task
+ * written before step ids existed, the only part step of its kind.
+ */
+function stepIdOfChainTask(task: DepTask, rootId: string, definition: PipelineDefinition): string | undefined {
+  if (task.chain_step_id) return task.chain_step_id;
+  if (task.id === rootId) return entryStepOf(definition)?.id;
+  const ofKind = definition.steps.filter((s) => s.kind === task.type && s.scope === 'part' && s.createdBy === 'daemon');
+  return ofKind.length === 1 ? ofKind[0]!.id : undefined;
+}
+
+/**
+ * Has `dep`'s chain reached `step` of its user pipeline? The latest task of
+ * that step is DONE, a review on a `pass` verdict, and no later code round of
+ * the chain still runs (a loop that will reach the step again), as the
+ * built-in rule reads a newer code iteration.
+ */
+function stepReached(
+  step: PipelineStep, dep: DepTask, chainTasks: DepTask[], definition: PipelineDefinition, outcomeOf: OutcomeLookup,
+): boolean {
+  const rootId = dep.verification_root_id ?? dep.id;
+  const tasks = chainTasks.some((t) => t.id === dep.id) ? chainTasks : [dep, ...chainTasks];
+  const of = tasks.filter((t) => stepIdOfChainTask(t, rootId, definition) === step.id);
+  const latest = of[of.length - 1];
+  if (!latest || latest.status !== 'DONE') return false;
+  // A step that decides (a review's verdict, an agent type's decision) is
+  // reached on its pass; a step run by an agent type that passes on its
+  // contract is reached once DONE, a review included.
+  if (step.agentType !== undefined) {
+    if (decidesOutcome(step) && outcomeOf(step.kind, latest, step) !== 'pass') return false;
+  } else if (step.kind === 'review' && parseReviewVerdict(latest.done_comment).verdict !== 'pass') return false;
+  // A person's step reaches the terminal only on a pass: a failed verdict or
+  // a deadline that passed leads elsewhere, or ends the chain unreached.
+  if (isHumanStepKind(step.kind) && outcomeOf(step.kind, latest) !== 'pass') return false;
+  return !tasks.slice(tasks.indexOf(latest) + 1).some((t) => t.status !== 'DONE' && t.type === 'code');
+}
+
+/**
+ * Is `task` the step the daemon created after `dep` on the transition `dep`'s
+ * step took, in a user pipeline's chain? It carries a step of that chain
+ * (`chain_step_id`), was created after `dep` (`parent_task_id`), belongs to
+ * the same root, and `dep`'s step leads to that step on the event its outcome
+ * selects (`fail` when a person sent `dep` back). Such a task is the chain
+ * going on, as the evaluator decided: the gates that guard a dependent
+ * against an unfinished or refused chain (the terminal wait, a review's
+ * verdict) do not apply to it. A built-in chain, a task created by hand or a
+ * transition the outcome did not select never qualifies.
+ */
+function chainTransitionOf(
+  task: GatedTask,
+  dep: DepTask,
+  chain: { definition: PipelineDefinition; rootId: string } | null,
+  sentBack: boolean,
+  outcomeOf: OutcomeLookup = OUTCOME_OF_COMMENT,
+): boolean {
+  if (!chain || chain.definition.builtin) return false;
+  if (!task.chain_step_id || !task.parent_task_id || task.parent_task_id !== dep.id) return false;
+  if (task.verification_root_id && task.verification_root_id !== chain.rootId) return false;
+  if (dep.id !== chain.rootId && dep.verification_root_id && dep.verification_root_id !== chain.rootId) return false;
+  const to = partStepById(chain.definition, task.chain_step_id);
+  const from = partStepById(chain.definition, stepIdOfChainTask(dep, chain.rootId, chain.definition));
+  if (!to || !from) return false;
+  let event: StepEvent;
+  if (sentBack) event = 'fail';
+  else {
+    const outcome = outcomeOf(from.kind, dep, from);
+    if (outcome === 'unreadable') return false;
+    event = outcome;
+  }
+  return from.on[event] === to.id;
+}
+
+/** The tasks `task` was chained after, parent by parent, up to its root:
+ *  the steps whose outcomes the evaluator already read to reach it. */
+function lineageOf(task: GatedTask, getTask: (id: string) => DepTask | undefined): Set<string> {
+  const seen = new Set<string>();
+  let parent = task.parent_task_id ?? null;
+  while (parent && !seen.has(parent)) {
+    seen.add(parent);
+    parent = getTask(parent)?.parent_task_id ?? null;
+  }
+  return seen;
+}
+
+/** The user pipeline chain a task is a step of, and the step it follows. */
+export type OwnChain = { rootId: string; parentId: string };
+
+/**
+ * The user pipeline chain `task` is itself a step of, or null for anything
+ * that merely depends on a chain. A step is judged on the transition that led
+ * to it: the task it was created after (`parent_task_id`, one of its
+ * dependencies) took the transition that leads to its step
+ * (`chainTransitionOf`). A review round also depends on the code task it
+ * reads: that dependency is of its own chain without being the step it
+ * follows, and must not hold it (`evaluateDeps`), or it would wait for a
+ * terminal step it is on the way to.
+ *
+ * Only the daemon writes the fields read here, no route or plugin does: a
+ * task made by hand carries no step. One filled field would not be enough
+ * either, the parent's outcome has to select the step.
+ */
+export function ownChainOf(
+  task: GatedTask,
+  getTask: (id: string) => DepTask | undefined,
+  approvalOf: ApprovalLookup,
+  userChainOf: UserChainLookup,
+  outcomeOf: OutcomeLookup,
+): OwnChain | null {
+  if (!task.chain_step_id || !task.parent_task_id || task.landing || !depIdsOf(task).includes(task.parent_task_id)) return null;
+  const parent = getTask(task.parent_task_id);
+  if (!parent || parent.status !== 'DONE') return null;
+  const chain = userChainOf(parent);
+  if (!chain) return null;
+  const sentBack = approvalOf(parent).own === 'changes_requested';
+  return chainTransitionOf(task, parent, chain, sentBack, outcomeOf) ? { rootId: chain.rootId, parentId: parent.id } : null;
+}
+
+function depIdsOf(task: Pick<TaskRow, 'deps'>): string[] {
+  try {
+    const deps: unknown = JSON.parse(task.deps);
+    return Array.isArray(deps) ? deps as string[] : [];
+  } catch {
+    return [];
+  }
 }
 
 /**
@@ -205,10 +389,12 @@ function isCodeOnlyPipeline(pipeline: string | null | undefined): boolean {
  * repair iteration unblocks it, and the reason is logged.
  *
  * Exceptions, where no chain can (or must) exist:
- *  - code-self / code-group pipeline: the coder, or a group merge, integrates;
+ *  - code-self / code-group pipeline: the code step is the terminal step of
+ *    their definition (the coder, or a group merge, integrates);
  *  - `review`, `merge` or `doc` dependent: it is the chain itself (the review
  *    depends on the code, the merge on the review, the doc on the merge) — waiting for it here
- *    would be a deadlock. Not the `merge` that ends a job on its branch
+ *    would be a deadlock. Not one outside a user pipeline's chain (`ownChainOf`) while a
+ *    terminal approval is not given: it waits like any dependent. Not the `merge` that ends a job on its branch
  *    (`landing = 'pr'` opens the pull request, `'local'` merges the branch into
  *    its target): it depends on the job's code tasks and lands what their
  *    chains merged, so it waits for those merges like any dependent;
@@ -221,18 +407,52 @@ function codeChainGate(
   task: GatedTask,
   dep: DepTask,
   listChain: ChainLookup,
+  definitionOf: DefinitionLookup = BUILTIN_OF_ROW,
+  terminalApproval: DepApproval['terminal'] = 'none',
+  own = false,
+  outcomeOf: OutcomeLookup = OUTCOME_OF_COMMENT,
 ): DepGate | null {
   if (dep.type !== 'code') return null;
-  if (task.type === 'review' || task.type === 'doc') return null;
-  if (task.type === 'merge' && !task.landing) return null;
-  if (isCodeOnlyPipeline(dep.pipeline)) return null;
-  if (!dep.branch_name && !dep.worktree_path) return null;
+  // A step of a user pipeline's chain, on a code task of that chain (code A →
+  // code B on the same branch, a second review and the code it reads), is the
+  // chain itself, as a review after its code task is: waiting for the chain's
+  // terminal step here would be a deadlock, the step being on the way to it.
+  if (own) return null;
+  // A terminal step that carries `approved_by_human` holds the chain's
+  // dependents until a person approves it, but not the chain's own steps
+  // (`own`, above): they must run to reach that approval, or to answer a
+  // rejection. For any other dependent the hold comes before the exceptions
+  // and the shortcuts below, which say a task belongs to the chain or that
+  // the work landed, never that a person approved it.
+  const approvalHolds = terminalApproval === 'asked' || terminalApproval === 'not_asked';
+  const held: DepGate = { ok: false, blockedReason: null, waitingFor: `the chain of ${dep.type} ${dep.id} waits for a person's approval` };
+  // Asked and not given: always a wait, the decision frees it.
+  if (approvalHolds && terminalApproval === 'asked') return held;
+  if (!approvalHolds) {
+    if (task.type === 'review' || task.type === 'doc') return null;
+    if (task.type === 'merge' && !task.landing) return null;
+  }
+  // The dependency's OWN pipeline, not its chain root's frozen copy, for a
+  // built-in: an iteration carries the root's value, and this gate has always
+  // read it from the row it is handed. A dependency naming a user pipeline is
+  // judged on its chain's frozen copy, never on the live row, which can be
+  // edited or deleted while the chain runs (the caller's `definitionOf`).
+  const definition = definitionOf(dep);
+  // Reached, the terminal step frees the dependents only once approved.
+  const released = (): DepGate | null => approvalHolds ? held : null;
+  // The dependency is DONE: a pipeline whose terminal step is the code step
+  // itself (code-self, code-group), its entry step, has reached it.
+  const entry = entryStepOf(definition);
+  if (reachedTerminal(definition, (step) => (definition.builtin ? step.kind === 'code' : step.id === entry?.id))) return released();
+  // A person not asked yet: the chain below says whether it reached its
+  // terminal step. No branch, or a sha marked merged, would release first.
+  if (!approvalHolds && !dep.branch_name && !dep.worktree_path) return null;
   // Marked merged (TIM-0109): the branch landed outside the chain — a PR
   // merged on GitHub, a merge by hand — and no merge task will ever say so.
-  if (dep.merged_commit_sha) return null;
+  if (!approvalHolds && dep.merged_commit_sha) return null;
 
   const chainTasks = listChain(dep.verification_root_id ?? dep.id);
-  if (chainTasks.some((t) => t.type === 'code' && t.status === 'DONE' && t.merged_commit_sha)) return null;
+  if (!approvalHolds && chainTasks.some((t) => t.type === 'code' && t.status === 'DONE' && t.merged_commit_sha)) return null;
   const reviews = chainTasks.filter((t) => t.type === 'review');
   const codes = chainTasks.filter((t) => t.type === 'code');
   const lastIter = Math.max(0, ...[...reviews, ...codes].map((t) => t.iteration ?? 1));
@@ -240,15 +460,76 @@ function codeChainGate(
   // A newer code iteration or any review of the last iteration still open or
   // refusing means the chain has not converged.
   const pendingCode = codes.some((t) => (t.iteration ?? 1) === lastIter && t.status !== 'DONE');
-  const latest = reviews.filter((t) => (t.iteration ?? 1) === lastIter);
+  // A chain whose pipeline has no review step (a user pipeline merging right
+  // after its code step) converges on its last code iteration alone, and its
+  // merge hangs off that code task. With a review step, as always.
+  const reviewed = hasPartStepOfKind(definition, 'review');
+  const latest = reviewed
+    ? reviews.filter((t) => (t.iteration ?? 1) === lastIter)
+    : codes.filter((t) => (t.iteration ?? 1) === lastIter);
   const approved =
     !pendingCode &&
     latest.length > 0 &&
-    latest.every((t) => t.status === 'DONE' && parseReviewVerdict(t.done_comment).verdict === 'pass');
+    latest.every((t) => t.status === 'DONE' && (!reviewed || parseReviewVerdict(t.done_comment).verdict === 'pass'));
   const merge = approved ? latestMerge(chainTasks, latest) : undefined;
-  if (merge?.status === 'DONE') return null;
+  // Released once the chain reached its terminal step, not merely ended: a
+  // code task with no changes ends its chain without a merge, and its
+  // dependents keep waiting (as they always have).
+  // A built-in has one step per kind: its terminal step is read by kind, as
+  // it always was. A user pipeline's by step: two steps may share a kind.
+  const done = (step: PipelineStep): boolean => definition.builtin
+    ? step.kind === 'code' || (step.kind === 'review' && approved) || (step.kind === 'merge' && merge?.status === 'DONE')
+    : stepReached(step, dep, chainTasks, definition, outcomeOf);
+  if (reachedTerminal(definition, done)) return released();
 
-  const wait = chainWait(dep, chainTasks);
+  const wait = chainWait(dep, chainTasks, reviewed, definition);
+  return {
+    ok: false,
+    blockedReason: null,
+    waitingFor: wait.reason,
+    ...(wait.awaitingRepairSince !== undefined ? { awaitingRepairSince: wait.awaitingRepairSince } : {}),
+    ...(wait.awaitingRepairOf ? { awaitingRepairOf: wait.awaitingRepairOf } : {}),
+  };
+}
+
+/**
+ * The user pipeline chain `dep` stands in when its frozen definition holds a
+ * person's step, else null. Read from the chain lookup for any task of the
+ * chain; a `code` dependency the lookup does not place is judged on its own
+ * gate definition, its chain rooted where its verification metadata says.
+ */
+function personChainOf(
+  dep: DepTask, userChainOf: UserChainLookup, definitionOf: DefinitionLookup,
+): { definition: PipelineDefinition; rootId: string } | null {
+  const chain = userChainOf(dep)
+    ?? (dep.type === 'code' ? { definition: definitionOf(dep), rootId: dep.verification_root_id ?? dep.id } : null);
+  if (!chain || chain.definition.builtin) return null;
+  return chain.definition.steps.some((s) => isHumanStepKind(s.kind)) ? chain : null;
+}
+
+/**
+ * The whole-chain wait of a chain that holds a person's step: any dependent
+ * from outside the chain, of any task of it and whatever its type, waits
+ * until the chain reached its terminal step, as a built-in's dependents wait
+ * for its merge. None of the shortcuts of `codeChainGate` applies (a review,
+ * doc or merge dependent, no branch, a sha marked merged): each says a task
+ * belongs to the chain or that the work landed, never that the person
+ * answered. A chain that stops short of its terminal step (a step past its
+ * budget, a deadline with nowhere to go, a task blocked) keeps holding them:
+ * a person unblocks it, as for a built-in. Null once the terminal is reached.
+ */
+function personChainHold(
+  chain: { definition: PipelineDefinition; rootId: string },
+  getTask: (id: string) => DepTask | undefined,
+  listChain: ChainLookup,
+  outcomeOf: OutcomeLookup,
+): DepGate | null {
+  const { definition, rootId } = chain;
+  const root = getTask(rootId);
+  if (!root) return { ok: false, blockedReason: null, waitingFor: `the chain of code ${rootId} has a person's step and its root is gone` };
+  const chainTasks = listChain(rootId);
+  if (reachedTerminal(definition, (step) => stepReached(step, root, chainTasks, definition, outcomeOf))) return null;
+  const wait = chainWait(root, chainTasks, hasPartStepOfKind(definition, 'review'), definition);
   return {
     ok: false,
     blockedReason: null,
@@ -285,9 +566,9 @@ function landingGate(task: GatedTask, dep: DepTask, landingOf: LandingLookup): D
  * still waits. The board offers "Merged outside Timon?" on it (TIM-0109), for
  * the PR merged on GitHub that no merge task will ever report.
  */
-export function codeAwaitsMerge(dep: DepTask, listChain: ChainLookup): boolean {
+export function codeAwaitsMerge(dep: DepTask, listChain: ChainLookup, definitionOf: DefinitionLookup = BUILTIN_OF_ROW): boolean {
   if (dep.status !== 'DONE') return false;
-  return codeChainGate({ type: 'code', deps: '[]' }, dep, listChain) !== null;
+  return codeChainGate({ type: 'code', deps: '[]' }, dep, listChain, definitionOf) !== null;
 }
 
 /**
@@ -340,6 +621,10 @@ export function repairWaitStall(gate: DepGate, now: number): { reason: string; c
  * is satisfied only once the merge of its chain is DONE (`codeChainGate`).
  * Third: a dep integrated into an integration branch frees a dependent of
  * another base only once that branch landed (`landingGate`).
+ *
+ * A step of a user pipeline's chain never waits for its own chain
+ * (`ownChainOf`): the rules that hold a dependent until a chain ends are for
+ * what depends on it from outside.
  */
 export function evaluateDeps(
   task: GatedTask,
@@ -347,6 +632,10 @@ export function evaluateDeps(
   listChain: ChainLookup = NO_CHAIN,
   listFullChain: ChainLookup = listChain,
   landingOf: LandingLookup = ALWAYS_LOCAL,
+  definitionOf: DefinitionLookup = BUILTIN_OF_ROW,
+  approvalOf: ApprovalLookup = NO_APPROVAL,
+  userChainOf: UserChainLookup = NO_USER_CHAIN,
+  outcomeOf: OutcomeLookup = OUTCOME_OF_COMMENT,
 ): DepGate {
   let deps: string[];
   try {
@@ -356,23 +645,60 @@ export function evaluateDeps(
   }
   if (!Array.isArray(deps) || deps.length === 0) return SATISFIED;
 
+  // Only a task carrying a step id can be one: nothing else is looked up.
+  const ownChain = ownChainOf(task, getTask, approvalOf, userChainOf, outcomeOf);
   for (const depId of deps) {
     const dep = getTask(depId);
     if (!dep || dep.status !== 'DONE') return { ok: false, blockedReason: null };
-    const chainGate = codeChainGate(task, dep, listFullChain);
+    // The step the evaluator chose after `dep` in a user pipeline's chain.
+    const internal = ownChain?.parentId === dep.id;
+    // A dependency of the task's own chain: that step, or one before it (the
+    // code task a second review reads).
+    const own = internal || (ownChain !== null && userChainOf(dep)?.rootId === ownChain.rootId);
+    // A step a person approves holds its direct dependents, whatever their
+    // type and before any other rule, until that person approves it. What its
+    // rejection frees is the follow-up the decision itself created (its `fail`
+    // transition), and the steps the chain took since: that path answers the
+    // comment.
+    const approval = approvalOf(dep);
+    const followUp = approval.own === 'changes_requested'
+      && ((!!task.parent_task_id && task.parent_task_id === dep.id) || own);
+    if (!followUp && approval.own && approval.own !== 'approved') {
+      return {
+        ok: false,
+        blockedReason: null,
+        waitingFor: approval.own === 'changes_requested'
+          ? `${dep.type} ${dep.id} was sent back by a person: its chain's next round replaces it`
+          : `${dep.type} ${dep.id} waits for a person's approval`,
+      };
+    }
+    // A chain with a person's step holds every dependent from outside it
+    // until its terminal step, before any other rule and its shortcuts.
+    const personChain = own ? null : personChainOf(dep, userChainOf, definitionOf);
+    const personHold = personChain ? personChainHold(personChain, getTask, listFullChain, outcomeOf) : null;
+    if (personHold) return personHold;
+    const chainGate = codeChainGate(task, dep, listFullChain, definitionOf, followUp ? 'none' : approval.terminal, own, outcomeOf);
     if (chainGate) return chainGate;
     const landed = landingGate(task, dep, landingOf);
     if (landed) return landed;
     if (task.type !== 'merge' || dep.type !== 'review') continue;
 
-    const own = verdictGate(dep);
-    if (own) return own;
+    // A merge the pipeline puts on a review's `fail` transition was chosen
+    // for that very verdict: its definition, not this guard, says a refused
+    // review merges.
+    const refused = internal ? null : verdictGate(dep);
+    if (refused) return refused;
 
     // Chain guard: the dep's verdict is not enough if ANOTHER review
     // lives on the same state of the code (nimbus incident of 2026-08-15: two
     // iter:4 reviews in parallel on commit 224c7ec, diverging verdicts, merge left
-    // on the `pass` while the other's finding was real).
+    // on the `pass` while the other's finding was real). In a user pipeline's
+    // chain, the reviews this merge was chained after (review A refused, then
+    // review B passed, then this merge) are earlier steps of its own path, not
+    // concurrent ones: the evaluator already read their outcomes.
+    const lineage = internal ? lineageOf(task, getTask) : null;
     for (const sibling of concurrentReviews(dep, listChain)) {
+      if (lineage?.has(sibling.id)) continue;
       // Concurrent review still alive: a mere wait, NEVER BLOCKED —
       // a future tick will see it finished, whereas a blocked task stays stuck
       // until a human sees it.

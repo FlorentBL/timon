@@ -147,7 +147,7 @@
         "description": "내 계정, 세션, 로그인 화면."
       },
       "@timon/plugins": {
-        "label": "플러그인 갤러리",
+        "label": "Marketplace",
         "description": "포함된 모듈과 서드파티 패키지를 나열하고 켜기/끄기 상태를 기록합니다."
       },
       "@timon/secrets-vault": {
@@ -290,6 +290,10 @@
         "label": "비디오 팩토리",
         "description": "정지 이미지와 프롬프트로 동영상을 렌더링합니다."
       },
+      "@timon/marketplace": {
+        "label": "플러그인 카탈로그",
+        "description": "timon-ai.com에 있는 Timon 서명 온라인 플러그인 카탈로그를 둘러보고 오프라인에서도 쓸 수 있도록 보관합니다. 끄면 사이트에 전혀 접속하지 않으며 Marketplace에는 설치된 플러그인만 표시됩니다."
+      },
       "@timon/telemetry": {
         "label": "사용 통계",
         "description": "익명 사용 통계를 Timon 팀에 보냅니다: 어떤 기능을 쓰는지, 턴이 어떻게 진행되는지, 설정이 어디서 멈추는지. 콘텐츠, 이름, 경로는 절대 보내지 않습니다. 개인정보 설정에서 끌 수 있습니다."
@@ -329,11 +333,9 @@
     },
     "install": {
       "sectionLabel": "플러그인 설치",
-      "button": "플러그인 설치",
       "reading": "읽는 중…",
       "pickFolder": "플러그인 폴더 선택…",
       "pickArchive": "플러그인 아카이브(.tgz 또는 .zip) 선택…",
-      "hintDesktop": "플러그인 폴더 또는 그 .tgz나 .zip 아카이브. 설치하기 전에 세부 정보가 표시됩니다.",
       "available": "플러그인 폴더에 있지만 설치되지 않음 ({count})",
       "previewFailed": "이 플러그인을 읽을 수 없습니다",
       "pickerFailed": "파일 선택 창을 열 수 없습니다.",
@@ -358,7 +360,6 @@
       },
       "alreadyInstalled": "버전 {version}이(가) 이미 설치되어 있습니다. 설치하면 교체됩니다.",
       "replacesPackage": "이 ID는 더 이상 설치되어 있지 않은 다른 패키지 {pkg}의 것이었습니다. 이것을 설치하면 {pkg}에 부여된 것(볼트 시크릿, 열린 호스트, 승인)이 철회됩니다. 설정과 저장된 데이터는 삭제되며(시크릿 설정은 다시 입력해야 함) 데이터 폴더는 휴지통으로 옮겨집니다. 사용자 연결은 승인 대기로 돌아가고 키는 삭제됩니다.",
-      "updatesUnsigned": "이 패키지의 서명 없는 사본에서 업데이트: 데이터, 설정, 부여 권한은 유지됩니다.",
       "childReplacesPackage": "이 번들이 가져오는 {id}은(는) 더 이상 설치되어 있지 않은 다른 패키지 {pkg}의 ID를 사용합니다. 이것을 설치하면 {pkg}에 부여된 것(볼트 시크릿, 열린 호스트, 승인)이 철회됩니다. 설정과 저장된 데이터는 삭제되며(시크릿 설정은 다시 입력해야 함) 데이터 폴더는 휴지통으로 옮겨집니다. 사용자 연결은 승인 대기로 돌아가고 키는 삭제됩니다.",
       "childrenAccess": {
         "title": "이 번들이 가져오는 플러그인",
@@ -448,12 +449,12 @@
         "refused": "이 프로그램은 플러그인이 절대 실행할 수 없습니다.",
         "not-provider": "이 플러그인은 공급자가 아닙니다.",
         "not-grantable": "선택한 시크릿은 이 시트에서 부여할 수 없습니다.",
-        "conflict": "볼트가 부여를 거부했습니다: 이 이름의 시크릿이 이미 부여되어 있습니다. 시크릿 페이지에서 해결하세요."
+        "conflict": "볼트가 부여를 거부했습니다: 이 이름의 시크릿이 이미 부여되어 있습니다. 시크릿 페이지에서 해결하세요.",
+        "unreviewed-acknowledgement-required": "이 플러그인은 사람이 검토하지 않았고 민감한 권한을 요청합니다. 먼저 설치 화면에서 동의하세요."
       },
       "pickFolderRemote": "연결된 머신에서 플러그인 폴더 선택…",
       "pickArchiveRemote": "연결된 머신에서 플러그인 아카이브 선택…",
-      "uploadArchive": "이 컴퓨터에서 아카이브 보내기…",
-      "hintRemote": "이 창이 연결된 머신의 플러그인 폴더나 그 .tgz 또는 .zip 아카이브, 또는 이 컴퓨터에서 보내는 아카이브. 설치하기 전에 세부 정보가 표시됩니다."
+      "uploadArchive": "이 컴퓨터에서 아카이브 보내기…"
     },
     "spawn": {
       "title": "미션 시작",
@@ -497,7 +498,6 @@
       "removeFailed": "설치를 제거하지 못했습니다: {reason}",
       "trashFailed": "{count, plural, other {에이전트 #개}}를 휴지통으로 옮기지 못했습니다: {names}",
       "members": "팀",
-      "insertsNone": "없음: 팀 팩은 에이전트만 만듭니다",
       "cardLine": "{names} · {count, plural, =0 {아직 설치 안 됨} other {프로젝트 #개}}",
       "from": "{name} {version}에서 옴",
       "fromDetail": "제작: {name} · {date} 설치",
@@ -505,7 +505,7 @@
       "pickTitle": "이미 설치된 팀",
       "pickDescription": "활성화된 팀 팩을 선택하세요. 어시스턴트의 마지막 단계 전에는 아무것도 설치되지 않습니다.",
       "pickEmpty": "활성화된 팀 팩이 없습니다.",
-      "pickBrowse": "플러그인에서 찾기",
+      "pickBrowse": "Marketplace에서 찾기",
       "pickLine": "{count, plural, other {에이전트 #개}} · {installed, plural, =0 {아직 설정 안 됨} other {프로젝트 #개}}",
       "roles": "역할",
       "rolesHint": "팀이 만드는 새 프로젝트에서 설정됨",
@@ -520,6 +520,95 @@
         "doc": "문서",
         "chore": "잡무"
       }
+    },
+    "catalog": {
+      "publisher": "게시자: {publisher}",
+      "trust": {
+        "official": "공식",
+        "verified": "검증됨",
+        "community": "커뮤니티"
+      },
+      "trustHint": {
+        "official": "Timon 팀이 만들었습니다.",
+        "verified": "사람이 코드를 읽었고 게시자의 신원을 확인했습니다.",
+        "community": "자동 검사만 거쳤습니다. 아직 아무도 코드를 읽지 않았습니다."
+      },
+      "disclaimerTitle": {
+        "official": "Timon 플러그인",
+        "verified": "검토를 거친 타사 플러그인",
+        "community": "검증되지 않음"
+      },
+      "disclaimer": {
+        "official": "Timon 팀이 만들었습니다. 설치하면 내 계정의 권한으로 Timon 안에서 실행됩니다.",
+        "verified": "이 플러그인은 카탈로그에 등록되기 전에 사람이 검토했지만, Timon은 그 동작을 보증하지 않습니다. 설치하면 내 계정의 권한으로 Timon 안에서 실행됩니다.",
+        "community": "Timon이 이 플러그인을 자동으로 검사하고 서명했지만, Timon의 누구도 코드를 직접 검토하지 않았습니다. 설치하면 내 계정의 권한으로 Timon 안에서 실행됩니다. 신뢰할 수 있는 작성자의 플러그인만 설치하세요."
+      },
+      "unverifiedChild": "이 번들에 포함된 플러그인은 검증되지 않았습니다. Timon이 자동으로 검사하고 서명했지만 사람이 검토하지는 않았습니다.",
+      "unreviewedRisk": {
+        "title": "아무도 검토하지 않은 민감한 권한",
+        "body": "Timon의 누구도 이 코드를 검토하지 않았지만, 작업을 읽기만 하는 것이 아니라 변경하는 권한을 요청합니다:",
+        "accept": "이 권한을 읽었으며, 아무도 검토하지 않은 플러그인에 부여하는 데 동의합니다"
+      },
+      "permissionsTitle": "할 수 있는 작업",
+      "permissionsNone": "자체 화면 외에는 아무것도 하지 않습니다.",
+      "sensitive": "(민감)",
+      "permission": {
+        "httpOutbound": "인터넷에 접속",
+        "httpPublic": "로그인 없이 누구나 열 수 있는 페이지 제공",
+        "httpPublicImages": "공개 주소의 이미지 표시",
+        "hostExec": "이 컴퓨터에서 프로그램 실행",
+        "mcpIssue": "에이전트에게 Timon 도구 접근 권한 부여",
+        "mcpAttach": "자체 MCP 서버를 내 에이전트에 연결하도록 요청",
+        "accountsActFor": "이를 수락한 계정을 대신해, 로그인한 사람이 없어도 작업",
+        "membershipSource": "각 프로젝트에 접근할 수 있는 사람 결정",
+        "missions": "에이전트 미션 시작, 읽기, 조종",
+        "kanban": "칸반 작업 읽기 또는 변경",
+        "todos": "TO DO 목록 읽기 또는 변경",
+        "triggers": "트리거 읽기, 변경, 실행",
+        "routines": "루틴 읽기 또는 변경",
+        "pipelines": "파이프라인 읽기, 변경, 실행",
+        "notify": "알림 보내기",
+        "storage": "자체 데이터를 이 컴퓨터에 보관",
+        "settings": "자체 설정 보유",
+        "secrets": "보관함의 비밀 값 사용",
+        "accounts": "계정 읽기 또는 관리",
+        "plugins": "다른 플러그인 읽기 또는 관리",
+        "system": "Timon의 상태와 로그 읽기",
+        "backup": "백업 읽기 또는 관리",
+        "browser": "내장 브라우저 사용",
+        "docs": "Timon 문서 읽기",
+        "license": "라이선스 읽기",
+        "users": "사용자 목록 읽기",
+        "events": "Timon 이벤트 수신 또는 발행",
+        "realtime": "화면에 실시간 업데이트 전송",
+        "usage": "사용량 읽기 또는 기록",
+        "backends": "AI 제공업체 읽기 또는 추가",
+        "workflows": "워크플로 읽기 또는 실행",
+        "transports": "메시지 전달 방식 추가",
+        "connections": "외부 서비스 연결 읽기 또는 관리",
+        "webhooks": "외부 서비스의 호출 수신",
+        "agents": "에이전트 읽기 또는 관리",
+        "messages": "에이전트 간 메시지 읽기 또는 보내기",
+        "skills": "스킬 읽기 또는 변경",
+        "mcpServers": "MCP 서버 읽기 또는 변경",
+        "uiDocuments": "채팅의 문서 읽기 또는 표시",
+        "questions": "질문 읽기 또는 답변",
+        "notifications": "알림 읽기 또는 변경",
+        "memory": "에이전트 메모리 읽기 또는 변경",
+        "projects": "프로젝트 읽기 또는 관리",
+        "series": "작업 시리즈 읽기 또는 관리",
+        "worktrees": "워크트리 읽기 또는 관리",
+        "layout": "화면 배치 읽기 또는 제안",
+        "chat": "채팅에 미디어나 명령 추가",
+        "onboarding": "온보딩 답변 읽기",
+        "dictation": "받아쓰기 엔진 제공",
+        "forge": "코드 호스팅의 변경 사항 읽기 또는 제안",
+        "google": "내 Google 연결 사용"
+      }
+    },
+    "discover": {
+      "updateAdds": "{from}에서 {to}(으)로 업데이트합니다. 이 버전은 허용한 것보다 더 많은 권한을 요청합니다: {list}.",
+      "updateAddsNothing": "{from}에서 {to}(으)로 업데이트합니다. 허용한 것 외에는 요청하지 않습니다."
     }
   },
   "providersSettings": {

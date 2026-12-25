@@ -1,0 +1,23 @@
+TASK_ID: <code>
+
+Restyle the settings page
+
+Make the settings page match the new design.
+
+---
+## Instructions of this step (pipeline "UI change", step `build`)
+
+Attach a screenshot of every screen you change, light and dark.
+
+---
+STEP CONTRACT: this task is step `build` (code) of the Kanban pipeline "UI change" (`ui-flow`, version 1). The daemon creates the next steps itself: create NO review, merge or doc task.
+
+Close with `kanban_mark_as_done`, its `comment` and an `output` object holding these fields (or `timon task done <TASK_ID> --comment-file <file> --output-file <file.json>`):
+- `summary` (markdown): optional; your comment fills it when you leave it out
+- `screenshots` (file_list): required
+
+A closing that misses a required field, gives one of the wrong type or adds one the contract does not declare is refused with the field named: fix it and close again.
+
+## Shared dependencies — mandatory safety rule
+
+Installed package node_modules directories are shared through links to `<repo-code>`. The worktree isolates source code, not these dependencies. Do NOT run `npm ci`, `npm install`, `npm rebuild` or `electron-rebuild` in this worktree: they can erase or overwrite the live repository's dependencies and stop the daemon and running missions. This overrides generic installation advice. Run typechecks and tests from each package with its local tools: its own `typecheck` and `test` scripts when it has them (`npm run typecheck`, `npm test`), because their pre-steps generate files git ignores, which a fresh worktree does not have; otherwise its local tsc (`npx tsc --noEmit`). Never use a global TypeScript compiler. If dependencies are missing, report the missing prerequisite instead of installing them.

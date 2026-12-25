@@ -4,6 +4,9 @@
  * replaces the form reads the same types from `@timon/ui` (`useTaskForm`).
  */
 
+import type { PipelineUnavailable } from '@/plugins-client/kanban/pipeline-types';
+import type { TaskApproval } from '@/lib/task-approval';
+import type { AwaitingPerson } from '@/plugins-client/kanban/human-step-api';
 import type { TaskRunBy } from '@/lib/task-runner';
 import { effectivePermissionMode, offeredPermissionModes } from '@/lib/backends';
 import type { PendingPermission } from '@/lib/kanban-card';
@@ -12,6 +15,8 @@ export type TaskType = 'code' | 'review' | 'merge' | 'research' | 'doc' | 'chore
 
 export type TaskStatus = 'PENDING' | 'IN_PROGRESS' | 'DONE' | 'BLOCKED';
 
+/** The built-in pipelines; a code task may also name a pipeline of the
+ *  person's own by its id (`/kanban/pipelines`). */
 export type TaskPipeline = 'full' | 'code-self' | 'code-group';
 
 /** The task a form edits, as the board and the agent pages hold it (the daemon's row). */
@@ -57,6 +62,12 @@ export type TaskFormSource = {
   mission_id?: string | null;
   /** The card a running task's mission waits on, as the task route reads it (TODO #1200). */
   pending_permission?: PendingPermission | null;
+  /** The person's approval the task's chain waits for (`approved_by_human`). */
+  awaiting_approval?: TaskApproval | null;
+  /** What the step handed over through its contract, sent with a pending approval. */
+  step_output?: Record<string, unknown> | null;
+  /** A person's step waiting for its answer, and whether the viewer may give it. */
+  awaiting_person?: AwaitingPerson | null;
 };
 
 /** What `POST /api/tasks` (creation) or `PUT /api/tasks/:id` (edition) receives from the form. */
@@ -79,8 +90,9 @@ export type TaskFormBody = {
   extra_skills: string[];
   extra_mcp_servers: string[];
   extra_allowed_tools: string[];
-  /** Creation only: the daemon sets a task's pipeline once. */
-  pipeline?: TaskPipeline | null;
+  /** Creation only: the daemon sets a task's pipeline once. A built-in or the
+   *  id of a pipeline of the person's own, which the daemon checks again. */
+  pipeline?: string | null;
   /** The TO DO idea this task carries out; `null` detaches it. */
   todo_id: number | null;
 };
@@ -147,7 +159,8 @@ export type FormState = {
   extra_skills: string[];
   extra_mcp_servers: string[];
   extra_allowed_tools: string;
-  pipeline: TaskPipeline;
+  /** A built-in, or the id of a pipeline of the person's own. */
+  pipeline: string;
   /** Digits as typed; `''` = no idea linked. */
   todo_id: string;
 };
@@ -167,8 +180,69 @@ export function toLocalInputValue(ms: number): string {
   return d.toISOString().slice(0, 16);
 }
 
-function asPipeline(raw: string | null | undefined): TaskPipeline {
-  return (PIPELINES as readonly string[]).includes(raw ?? '') ? raw as TaskPipeline : 'full';
+/** A task's stored pipeline, else `full` (the daemon's default). */
+function asPipeline(raw: string | null | undefined): string {
+  return typeof raw === 'string' && raw.trim() !== '' ? raw : 'full';
+}
+
+export function isBuiltinTaskPipeline(id: string): id is TaskPipeline {
+  return (PIPELINES as readonly string[]).includes(id);
+}
+
+/** A Kanban pipeline as the daemon lists it, reduced to what the form names. */
+export type TaskPipelineListed = {
+  id: string;
+  name: string;
+  builtin: boolean;
+  /** Why a task on the chosen agent cannot run it (the list read with `?agent=`). */
+  unavailable?: PipelineUnavailable;
+  /** Its steps, the first of which says what its root task is. */
+  steps?: ReadonlyArray<{ kind: string }>;
+};
+
+/** The list read with `?agent=`: and the default of the agent's project, when it has one. */
+export type TaskPipelineList = {
+  pipelines?: TaskPipelineListed[];
+  /** `pipeline` when a task created there without one would start in it. */
+  project_default?: { pipeline: string | null };
+};
+
+/**
+ * What a new code task's pipeline menu opens on: the project's default when
+ * a code task can start in it (listed, able to run there, a code step first),
+ * else `full`, as the daemon applies it to a task created without one.
+ */
+export function projectDefaultChoice(listed: readonly TaskPipelineListed[], projectDefault: TaskPipelineList['project_default']): string {
+  const id = projectDefault?.pipeline;
+  if (!id) return 'full';
+  if (isBuiltinTaskPipeline(id)) return id;
+  const found = listed.find((p) => p.id === id);
+  const entry = found?.steps?.[0]?.kind;
+  const choreRoot = entry === 'chore' || entry === 'human';
+  return found && !found.unavailable && !choreRoot ? id : 'full';
+}
+
+/** One choice of the pipeline menu: a built-in by its translation key, a
+ *  pipeline of the person's own by the name they gave it. */
+export type TaskPipelineChoice =
+  | { value: string; labelKey: string }
+  | { value: string; label: string; unavailable?: PipelineUnavailable };
+
+/**
+ * The pipeline menu of a new code task: the built-ins first (always, even
+ * when the daemon's list could not be read), then the person's own by name.
+ * `current` keeps a stored id the list does not have, so an edited task
+ * still names its pipeline.
+ */
+export function taskPipelineChoices(listed: readonly TaskPipelineListed[], current?: string): TaskPipelineChoice[] {
+  const mine = listed.filter((p) => !p.builtin && !isBuiltinTaskPipeline(p.id)).sort((a, b) => a.name.localeCompare(b.name));
+  const out: TaskPipelineChoice[] = [
+    ...PIPELINES.map((id) => ({ value: id, labelKey: `taskForm.pipeline.${id}` })),
+    // One that cannot run in the task's project stays listed, disabled, with why.
+    ...mine.map((p) => ({ value: p.id, label: p.name, ...(p.unavailable ? { unavailable: p.unavailable } : {}) })),
+  ];
+  if (current && !out.some((c) => c.value === current)) out.push({ value: current, label: current });
+  return out;
 }
 
 export function buildInitial(

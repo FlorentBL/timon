@@ -142,20 +142,23 @@ export function sendAgentMessage(
       throw new CrossTeamError(sender.agent_name, input.toAgent);
     }
   }
+  // The account its messages are filed under: the person a plugin's mission acts
+  // for, which is not the owner of its row.
+  const worksFor = dbApi.missionWorkOwnerId(sender);
   // A free-form message to the agent whose request this mission is handling is
   // its answer: correlated, it reaches the asking mission and stands in for
   // the automatic end-of-turn reply instead of preceding a duplicate of it.
   const message = !input.inReplyTo && !input.toMission && input.fromAgent === sender.agent_name
     && (input.kind === undefined || input.kind === 'msg' || input.kind === 'response')
     ? (() => {
-      const request = openRequestFor(sender.id, toAgent, sender.owner_user_id);
+      const request = openRequestFor(sender.id, toAgent, worksFor);
       return request ? { ...input, kind: 'response' as const, inReplyTo: request.id } : input;
     })()
     : input;
   const sent = (() => {
     if (message.kind === 'response' && message.inReplyTo) {
       const request = validReplyTarget(dbApi.getMessage(message.inReplyTo), {
-        senderAgent: sender.agent_name, fromAgent: message.fromAgent, ownerUserId: sender.owner_user_id, toAgent,
+        senderAgent: sender.agent_name, fromAgent: message.fromAgent, ownerUserId: worksFor, toAgent,
       });
       return enqueue({ ...message, toAgent, toMission: request.from_mission });
     }

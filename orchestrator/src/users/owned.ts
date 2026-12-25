@@ -12,6 +12,13 @@ export type DbViewer = {
   isSuperadmin: boolean;
   /** Flattened role grants. Absent / empty + not superadmin = own rows only. */
   permissions?: readonly string[];
+  /**
+   * `plugin:<id>` when the viewer is a mission of that plugin's job: it acts
+   * with the rights of the person who allowed the plugin (`id`), and its own
+   * mission, its children and its task belong to the plugin. Their rows are its
+   * own too; the right to read them stays the person's.
+   */
+  pluginOwner?: string;
 };
 
 export const OWNED_TABLES = [
@@ -63,7 +70,8 @@ export function rowVisible<T extends { owner_user_id: string | null }>(
   if (!row) return undefined;
   if (!viewer) return row;
   if (viewerSeesAll(viewer, table)) return row;
-  return row.owner_user_id === viewer.id ? row : undefined;
+  if (row.owner_user_id === null) return undefined;
+  return row.owner_user_id === viewer.id || row.owner_user_id === viewer.pluginOwner ? row : undefined;
 }
 
 /**
@@ -157,5 +165,6 @@ export function ownerSql(
   column = 'owner_user_id',
 ): { sql: string; params: unknown[] } {
   if (!viewer || viewerSeesAll(viewer, table)) return { sql: '1=1', params: [] };
+  if (viewer.pluginOwner) return { sql: `${column} IN (?, ?)`, params: [viewer.id, viewer.pluginOwner] };
   return { sql: `${column} = ?`, params: [viewer.id] };
 }

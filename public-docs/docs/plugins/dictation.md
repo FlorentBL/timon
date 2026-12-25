@@ -57,7 +57,7 @@ The manifest is refused when `kind: dictation` lacks the permission, the slot or
 
 ### Where the voice goes, said to the user
 
-Timon shows each engine's `egress` on the plugin's card and install sheet in **Plugins**, and in **Settings → Interface → Voice dictation**: "Your voice stays in this window", "Your voice is sent to the Timon daemon of" the active machine, or "Your voice is sent to api.acme.com". A `daemon` engine's audio goes to the daemon of the machine the user works on, which can be another computer.
+Timon shows each engine's `egress` on the plugin's page and install sheet in **Marketplace**, and in **Settings → Interface → Voice dictation**: "Your voice stays in this window", "Your voice is sent to the Timon daemon of" the active machine, or "Your voice is sent to api.acme.com". A `daemon` engine's audio goes to the daemon of the machine the user works on, which can be another computer.
 
 The first time the user dictates with your engine, a card names that destination and asks whether your engine may hear them, **even with `egress: "none"`**. Until they click **Allow**, the microphone stays off and your engine receives nothing, not even an `availability()` call. **Don't allow** keeps your engine off: Timon does not switch to another one. The answer holds for one machine; an update that changes your `egress` asks again.
 

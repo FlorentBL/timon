@@ -2375,7 +2375,7 @@ export function registerRoutes(
     const { fromMission } = extractFromMission(req, {});
     const mission = fromMission ? scopedDb(viewerFromRequest(req)).getMission(fromMission) : null;
     if (mission && row.kind === 'request' && row.to_agent === mission.agent_name
-        && row.owner_user_id === mission.owner_user_id) {
+        && dbApi.missionWorksFor(mission, row.owner_user_id)) {
       const event = dbApi.insertEvent(mission.id, 'inbox_request_delivery', { message_id: row.id });
       recordRequestDelivery(mission.id, event.id, [row.id]);
     }

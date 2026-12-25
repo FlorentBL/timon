@@ -39,6 +39,7 @@ import { PRESERVED_ON_REWRITE } from './mcp-tools-agents.mjs';
 import { cmdDevice } from './cli-device.mjs';
 import { cmdUpgrade } from './cli-upgrade.mjs';
 import { secretExecLaunch } from './cli-secret-exec.mjs';
+import { CATALOG_SUBCOMMANDS, cmdPluginCatalog } from './cli-marketplace.mjs';
 import { cmdAgentExport, cmdAgentExportSkill, cmdAgentImport, cmdTeam } from './cli-agent-transfer.mjs';
 import { backendProfilesReport, cmdBackend, formatBackendProfiles } from './cli-backend.mjs';
 import { PROMPT_CANCELLED, readHiddenLine } from './cli-prompt.mjs';
@@ -475,7 +476,13 @@ function warnOnMissionUnauthorized(status) {
   );
 }
 
-async function http(method, path, body, timeoutMs) {
+/**
+ * `timeoutMs` bounds the request. `route`, when given, is printed in place of
+ * `path` on a refusal: a fixed label such as `/api/kanban/pipelines/:id`, so a
+ * value the caller typed as a positional argument (maybe a pasted secret) is
+ * not repeated on stderr.
+ */
+async function http(method, path, body, timeoutMs, route) {
   const init = { method, headers: { ...timonHeaders() } };
   if (timeoutMs) init.signal = AbortSignal.timeout(timeoutMs);
   if (body !== undefined) {
@@ -485,7 +492,7 @@ async function http(method, path, body, timeoutMs) {
   const r = await fetch(API + path, init);
   const text = await r.text();
   if (!r.ok) {
-    process.stderr.write(`timon ${method} ${path} → ${r.status}\n`);
+    process.stderr.write(`timon ${method} ${route ?? path} → ${r.status}\n`);
     warnOnMissionUnauthorized(r.status);
     const line = refusalText(text);
     // The composed line is for a human (or agent) to act on; the raw body
@@ -977,6 +984,9 @@ MCP servers (~/.timon/mcp/<id>.json):
   timon mcp put <id> [--file PATH]        upsert; JSON from --file or stdin
                                          (shape: {name?, description?, transport})
   timon mcp rm <id>                       delete
+  timon mcp account-connectors [blocked|allowed|removed]
+                                          the connectors of the claude.ai account: read, or change
+                                          (blocked by default; removed also hides them everywhere)
 
 Tasks (Kanban backlog):
   timon task list [--status PENDING|IN_PROGRESS|DONE|BLOCKED]   (TODO = deprecated alias of PENDING)
@@ -1004,6 +1014,34 @@ Tasks (Kanban backlog):
   timon task update <id> [--status ...] [--priority N] [--title ...] [--agent ...] [--type ...]
                    [--description D | --description-file PATH] [--preamble full|minimal|none]
   timon task delete <id> [--chain]           --chain: also the verification chain it heads
+
+Kanban pipelines (what follows a task on its own: review, merge, doc):
+  timon task pipeline list                     built-ins first (read-only), then your account's
+  timon task pipeline get <id> [--project SLUG]
+                                               --project: that project's adjustment and effective steps
+  timon task pipeline create --name TEXT [--id ID] [--file PATH]
+                                               steps JSON from --file or stdin; needs kanban-pipelines:manage
+  timon task pipeline update <id> [--name TEXT] [--file PATH] [--version N]
+                                               increments the version; started chains keep theirs
+  timon task pipeline duplicate <id> [--id NEW_ID] [--name TEXT]
+                                               the way to start from a built-in
+  timon task pipeline delete <id>              started chains keep running on their copy
+  timon task pipeline propose --rationale TEXT [--pipeline ID --version N] [--name TEXT] [--id ID] [--file PATH]
+                                               inside a mission: a card the user creates, nothing stored before
+
+Kanban step library (reusable steps a pipeline step names: template "<id>@<version>"):
+  timon task step list                         built-ins first (read-only), then your account's
+  timon task step get <id> [--version N]
+  timon task step create --name TEXT [--id ID] [--file PATH]
+                                               template JSON from --file or stdin; needs kanban-pipelines:manage
+  timon task step update <id> [--name TEXT] [--file PATH] [--reset FIELD,…] [--version N]
+                                               writes a new version; pipelines keep the version they name
+  timon task step duplicate <id> [--id NEW_ID] [--name TEXT]
+                                               the way to start from a built-in
+  timon task step delete <id>                  refused while a pipeline uses it
+  timon task step propose --rationale TEXT [--template ID --version N] [--name TEXT] [--id ID] [--file PATH] [--reset FIELD,…]
+                                               inside a mission: a card the user creates, nothing stored before
+  timon task proposal get <id>                 a proposal's outcome: pending, accepted, dismissed or expired
 
   timon backends [--json]                      backends and models actually available
   timon subagent run < request.json            run one tool-free prompt on a CLI subscription
@@ -1083,7 +1121,9 @@ Projects (agent roles per project):
                                              registers a project; the cwd must already exist on the host
   timon project update <slug> [--name TEXT] [--cwd PATH] [--workspace NAME] [--create-workspace]
                        [--color #RRGGBB] [--icon TEXT] [--speech TEXT] [--kind TEXT] [--status TEXT]
+                       [--default-pipeline ID]
                                              edits what you pass; an empty value clears workspace, speech, icon, kind
+                                             and the default pipeline (new tasks and series start in it)
   timon workspace list [--json]                workspaces with their lead agent and projects
   timon project demo                           creates the demo project (a small sample repository)
 
@@ -1134,7 +1174,7 @@ Triggers (source → filter → actions, run unattended):
                                              (<plugin-id>:<name>@<version>) --payload is its payload
   timon trigger remove <id|slug>
 
-Pipelines (multi-agent workflow templates → Kanban tasks):
+Deprecated: use timon task pipeline (Kanban pipelines, above). Legacy pipeline templates → Kanban tasks:
   timon pipeline list
   timon pipeline get <id>
   timon pipeline create --name TEXT --file pipeline.json [--description D]
@@ -1350,6 +1390,18 @@ Third-party plugins (hot-loaded, no daemon restart):
                                              signature, shipped files, author and machine data; never runs it
   timon plugin sign <dir>                    signs with ~/.timon-signing/plugins.key
   timon plugin verify <id>                   verifies without loading the plugin
+
+Plugin catalog (through the daemon; installs and updates need this machine's terminal or the app):
+  timon plugin search [<text>] [--channel stable|beta] [--limit N] [--json]
+                                             searches the signed catalog index the daemon holds
+  timon plugin info <id> [--json]            the plugin's page: publisher, permissions, versions
+  timon plugin install <id>[@<version>] [--channel beta] [--yes] [--accept-unreviewed]
+                                             downloads, checks against the signed index, asks, installs;
+                                             an unreviewed plugin's sensitive permissions need
+                                             --accept-unreviewed with --yes
+  timon plugin outdated [--json]             updates offered for the plugins installed from the catalog
+  timon plugin update <id> | --all [--yes]   updates; a version that asks for more is always asked
+  timon plugin rollback <id> [--yes]         puts back the version the last update replaced
 
 Web app served by the daemon (NEVER an orchestrator restart):
   timon app status [--json]                  module active? app built? child alive?
@@ -1685,9 +1737,23 @@ async function cmdMcpRm(argv) {
   process.stdout.write(JSON.stringify(j) + '\n');
 }
 
+async function cmdMcpAccountConnectors(argv) {
+  const [state] = argv;
+  if (state !== undefined && !['blocked', 'allowed', 'removed'].includes(state)) {
+    process.stderr.write('usage: timon mcp account-connectors [blocked|allowed|removed]\n');
+    process.exit(64);
+  }
+  if (state !== undefined) await http('PUT', '/api/settings/TIMON_ACCOUNT_CONNECTORS', { value: state });
+  const j = await http('GET', '/api/mcp');
+  const connectors = (j.servers || []).filter((s) => s.source === 'claude_ai').map((s) => ({ id: s.id, name: s.name }));
+  process.stdout.write(JSON.stringify({ ...j.account_connectors, connectors }, null, 2) + '\n');
+}
+
 async function cmdMcp(argv) {
   const [sub, ...rest] = argv;
   switch (sub) {
+    case 'account-connectors':
+      return cmdMcpAccountConnectors(rest);
     case 'list':
       return cmdMcpList();
     case 'get':
@@ -1698,7 +1764,7 @@ async function cmdMcp(argv) {
     case 'delete':
       return cmdMcpRm(rest);
     default:
-      process.stderr.write('usage: timon mcp <list|get|put|rm> …\n');
+      process.stderr.write('usage: timon mcp <list|get|put|rm|account-connectors> …\n');
       process.exit(64);
   }
 }
@@ -2484,7 +2550,7 @@ async function cmdTaskCreate(argv) {
   if (!title || !agent) {
     process.stderr.write('usage: timon task create --title TEXT --agent NAME [--description D | --description-file PATH] [--priority 1-5]\n' +
       '       [--type code|review|merge|research|doc|chore] [--project SLUG] [--base BRANCH]\n' +
-      '       [--pipeline full|code-self|code-group] [--group-id ID] [--plan-group NAME] [--todo ID] [--landing pr|local]\n' +
+      '       [--pipeline full|code-self|code-group|ID] [--group-id ID] [--plan-group NAME] [--todo ID] [--landing pr|local]\n' +
       '       [--backend NAME] [--model SLUG] [--reasoning-effort LEVEL] [--permission-mode default|acceptEdits|bypassPermissions]\n' +
       '       [--fallback-backend NAME|none] [--fallback-model SLUG] [--strict-agent] [--preamble full|minimal|none]\n' +
       '       [--deps id1,id2] [--scheduled ISO] [--extra-skills s1,s2] [--extra-mcp m1,m2]\n' +
@@ -2492,8 +2558,10 @@ async function cmdTaskCreate(argv) {
     process.exit(64);
   }
   await assertBackend('task create', backend);
-  if (pipeline && !['full', 'code-self', 'code-group'].includes(pipeline)) {
-    process.stderr.write(`timon task create: --pipeline must be 'full', 'code-self' or 'code-group' (got: ${pipeline})\n`);
+  // A built-in, or the id of a Kanban pipeline (`timon task pipeline list`):
+  // only its shape is checked here, the daemon refuses one the caller cannot see.
+  if (pipeline && !/^[a-z][a-z0-9_-]{0,39}$/.test(pipeline)) {
+    process.stderr.write("timon task create: --pipeline must be 'full', 'code-self', 'code-group' or a Kanban pipeline id (see timon task pipeline list)\n");
     process.exit(64);
   }
   if (landing && landing !== 'pr' && landing !== 'local') {
@@ -2542,7 +2610,7 @@ async function cmdTaskCreate(argv) {
 
 async function cmdTaskDone(argv) {
   const id = argv[0];
-  if (!id) { process.stderr.write('usage: timon task done <id> [--comment TEXT | --comment-file PATH | --comment-stdin] [--merged-sha SHA] [--summary TEXT]\n'); process.exit(64); }
+  if (!id) { process.stderr.write('usage: timon task done <id> [--comment TEXT | --comment-file PATH | --comment-stdin] [--merged-sha SHA] [--summary TEXT] [--output-file PATH]\n'); process.exit(64); }
   // Comment: --comment TEXT (inline, short) OR --comment-file PATH OR
   // --comment-stdin (reads stdin). The last two avoid any shell-quoting
   // truncation when the agent produces a long done_comment (e.g. a verbose
@@ -2561,17 +2629,32 @@ async function cmdTaskDone(argv) {
   }
   const mergedSha = takeFlag(argv, 'merged-sha');
   const summary = takeFlag(argv, 'summary');
-  // If the merger agent performed a merge → record the sha BEFORE marking
-  // DONE. The orchestrator's merge guard refuses a type='merge' task's DONE
-  // transition without merged_commit_sha: the reverse order would make the
-  // legitimate transition fail (degraded to BLOCKED). The branch can be
-  // cleaned up afterward via `timon worktree dispose`, the audit trail
-  // remains via the sha + DB events.
-  if (mergedSha) {
-    await http('POST', `/api/tasks/${id}/merged-sha`, { sha: mergedSha });
+  // The fields a Kanban pipeline step hands over (its contract is in the
+  // brief): a JSON object in a file, read before anything is sent so a
+  // malformed file changes nothing. Its content is never echoed.
+  const outputFile = takeFlag(argv, 'output-file');
+  let output;
+  if (outputFile !== undefined) {
+    try {
+      output = JSON.parse(fs.readFileSync(outputFile, 'utf8'));
+    } catch {
+      process.stderr.write('timon task done: --output-file must name a readable file holding one JSON object\n');
+      process.exit(64);
+    }
+    if (output === null || typeof output !== 'object' || Array.isArray(output)) {
+      process.stderr.write('timon task done: --output-file must hold one JSON object of named fields\n');
+      process.exit(64);
+    }
   }
+  // The merge sha travels in the closing request itself: the route checks
+  // it with the output, the comment and the merge proof before any write,
+  // then stores it BEFORE the status (the merge guard refuses DONE on a
+  // type='merge' task without one). Sent apart, a sha would be kept while
+  // the closing that carried it is refused.
   const update = { status: 'DONE', done_comment: comment };
+  if (mergedSha) update.merged_commit_sha = mergedSha;
   if (summary) update.done_summary = summary;
+  if (output !== undefined) update.output = output;
   const j = await http('PUT', `/api/tasks/${id}`, update);
   if (!reportTaskDone(j?.task, id)) return;
   if (comment) process.stdout.write(`comment: ${comment}\n`);
@@ -2778,9 +2861,529 @@ async function cmdTaskDelete(argv) {
   process.stdout.write(count > 1 ? `task ${id} and ${count - 1} chain task(s) deleted\n` : `task ${id} deleted\n`);
 }
 
+/* ─── Kanban pipelines (what follows a task: review, merge, doc) ─── */
+
+// Usage lines written as literals: the CLI reference is generated from them.
+function usageTaskPipelineCreate() {
+  process.stderr.write('usage: timon task pipeline create --name TEXT [--id ID] [--file PATH]  (or pipe the JSON on stdin)\n' +
+    '       (the JSON: a steps array, or { "id"?, "name"?, "steps": [...], "landing"? })\n' +
+    '       (landing: { "branch": "job"|"target", "finish"?: "merge"|"keep" }; absent, the project decides)\n');
+  process.exit(64);
+}
+
+function usageTaskPipelineUpdate() {
+  process.stderr.write('usage: timon task pipeline update <id> [--name TEXT] [--file PATH] [--version N]\n' +
+    '       (--file: the new steps, a steps array or { "steps": [...], "landing"? }, landing null removing it;\n' +
+    '        --version: the version you started from)\n');
+  process.exit(64);
+}
+
+function usageTaskPipelineDuplicate() {
+  process.stderr.write('usage: timon task pipeline duplicate <id> [--id NEW_ID] [--name TEXT]\n');
+  process.exit(64);
+}
+
+function usageTaskPipelineGet() {
+  process.stderr.write('usage: timon task pipeline get <id> [--project SLUG]\n' +
+    '       (--project: also that project\'s adjustment of the steps, and the definition its chains start from)\n');
+  process.exit(64);
+}
+
+function usageTaskPipelineDelete() {
+  process.stderr.write('usage: timon task pipeline delete <id>\n');
+  process.exit(64);
+}
+
+// The route printed when a request on one pipeline fails: the id the caller
+// typed stays out of stderr.
+const KANBAN_PIPELINE_ROUTE = '/api/kanban/pipelines/:id';
+
+/**
+ * A flag that takes a value, strictly: unlike `takeFlag`, the next argument
+ * is never taken as the value when it is itself an option (`--name --version
+ * 2` would otherwise send `--version` as the name and drop the guard), and an
+ * empty or repeated value is a usage error. Everything is checked before any
+ * request goes out. The value is never repeated in a message.
+ */
+function takeValueFlag(argv, name, usage, cmd = 'timon task pipeline') {
+  const flag = `--${name}`;
+  const at = argv.findIndex((a) => a === flag || a.startsWith(`${flag}=`));
+  if (at < 0) return undefined;
+  let value;
+  if (argv[at] === flag) {
+    value = argv[at + 1];
+    if (value === undefined || value.startsWith('--')) argv.splice(at, 1);
+    else argv.splice(at, 2);
+  } else {
+    value = argv.splice(at, 1)[0].slice(flag.length + 1);
+  }
+  if (value === undefined || value === '' || value.startsWith('--')) {
+    process.stderr.write(`${cmd}: ${flag} needs a value\n`);
+    usage();
+  }
+  if (argv.some((a) => a === flag || a.startsWith(`${flag}=`))) {
+    process.stderr.write(`${cmd}: ${flag} is given twice\n`);
+    usage();
+  }
+  return value;
+}
+
+/** Whatever no flag took is a mistake (a misspelt option, a stray value):
+ *  refused before any request, so nothing half-meant is sent. Only an
+ *  option's name is repeated, never a free value. */
+function refuseLeftovers(argv, usage, cmd = 'timon task pipeline') {
+  if (argv.length === 0) return;
+  const option = argv.find((a) => /^--[a-z][a-z-]*$/.test(a));
+  process.stderr.write(option
+    ? `${cmd}: unknown or misplaced option ${option}\n`
+    : `${cmd}: unexpected argument\n`);
+  usage();
+}
+
+/** The JSON of `--file` (or stdin when no file is given): a steps array, or
+ *  `{ id?, name?, steps }`. */
+async function readKanbanPipelineFile(file, usage) {
+  let raw;
+  if (file !== undefined) {
+    raw = fs.readFileSync(file, 'utf8');
+  } else {
+    if (process.stdin.isTTY) {
+      process.stderr.write('timon: pipe the pipeline JSON on stdin or pass --file PATH\n');
+      process.exit(64);
+    }
+    raw = await readAll(process.stdin);
+  }
+  let parsed;
+  try {
+    parsed = JSON.parse(raw);
+  } catch {
+    // The parser's message quotes the text around the fault, which may be a
+    // credential pasted into the definition: say only that it is not JSON.
+    process.stderr.write('timon: the pipeline file is not valid JSON\n');
+    usage();
+  }
+  if (Array.isArray(parsed)) return { steps: parsed };
+  if (!parsed || typeof parsed !== 'object' || !Array.isArray(parsed.steps)) {
+    process.stderr.write('timon: the JSON must be a steps array or an object with "steps"\n');
+    usage();
+  }
+  const out = { steps: parsed.steps };
+  if (typeof parsed.id === 'string') out.id = parsed.id;
+  if (typeof parsed.name === 'string') out.name = parsed.name;
+  // How the work lands; null removes it on an update. The daemon judges it.
+  if (parsed.landing !== undefined) out.landing = parsed.landing;
+  return out;
+}
+
+async function cmdTaskPipelineList() {
+  const j = await http('GET', '/api/kanban/pipelines');
+  process.stdout.write(JSON.stringify(j.pipelines || [], null, 2) + '\n');
+}
+
+async function cmdTaskPipelineGet(argv) {
+  const usage = usageTaskPipelineGet;
+  const project = takeValueFlag(argv, 'project', usage);
+  const id = argv.shift();
+  if (!id || id.startsWith('--')) usage();
+  refuseLeftovers(argv, usage);
+  if (project === undefined) {
+    const j = await http('GET', `/api/kanban/pipelines/${encodeURIComponent(id)}`, undefined, undefined, KANBAN_PIPELINE_ROUTE);
+    process.stdout.write(JSON.stringify(j.pipeline, null, 2) + '\n');
+    return;
+  }
+  const j = await http('GET', `/api/kanban/pipelines/${encodeURIComponent(id)}?project=${encodeURIComponent(project)}`, undefined, undefined, KANBAN_PIPELINE_ROUTE);
+  process.stdout.write(JSON.stringify({ ...j.pipeline, adjustment: j.adjustment ?? null, effective: j.effective ?? null }, null, 2) + '\n');
+}
+
+async function cmdTaskPipelineCreate(argv) {
+  const usage = usageTaskPipelineCreate;
+  const name = takeValueFlag(argv, 'name', usage);
+  const id = takeValueFlag(argv, 'id', usage);
+  const file = takeValueFlag(argv, 'file', usage);
+  refuseLeftovers(argv, usage);
+  const fromFile = await readKanbanPipelineFile(file, usage);
+  const body = { ...fromFile };
+  if (name !== undefined) body.name = name;
+  if (id !== undefined) body.id = id;
+  if (!body.name) usage();
+  const j = await http('POST', '/api/kanban/pipelines', body);
+  process.stdout.write(JSON.stringify(j.pipeline, null, 2) + '\n');
+}
+
+async function cmdTaskPipelineUpdate(argv) {
+  const usage = usageTaskPipelineUpdate;
+  const id = argv.shift();
+  if (!id || id.startsWith('--')) usage();
+  const name = takeValueFlag(argv, 'name', usage);
+  const version = takeValueFlag(argv, 'version', usage);
+  const file = takeValueFlag(argv, 'file', usage);
+  refuseLeftovers(argv, usage);
+  if (version !== undefined && !/^[1-9]\d*$/.test(version)) {
+    process.stderr.write('timon task pipeline update: --version needs a version number\n');
+    usage();
+  }
+  if (name === undefined && file === undefined) usage();
+  const body = {};
+  if (name !== undefined) body.name = name;
+  if (file !== undefined) {
+    const fromFile = await readKanbanPipelineFile(file, usage);
+    body.steps = fromFile.steps;
+    if ('landing' in fromFile) body.landing = fromFile.landing;
+  }
+  if (version !== undefined) body.version = Number(version);
+  const j = await http('PATCH', `/api/kanban/pipelines/${encodeURIComponent(id)}`, body, undefined, KANBAN_PIPELINE_ROUTE);
+  process.stdout.write(JSON.stringify(j.pipeline, null, 2) + '\n');
+}
+
+async function cmdTaskPipelineDuplicate(argv) {
+  const usage = usageTaskPipelineDuplicate;
+  const id = argv.shift();
+  if (!id || id.startsWith('--')) usage();
+  const newId = takeValueFlag(argv, 'id', usage);
+  const name = takeValueFlag(argv, 'name', usage);
+  refuseLeftovers(argv, usage);
+  const body = {};
+  if (newId !== undefined) body.id = newId;
+  if (name !== undefined) body.name = name;
+  const j = await http('POST', `/api/kanban/pipelines/${encodeURIComponent(id)}/duplicate`, body, undefined, `${KANBAN_PIPELINE_ROUTE}/duplicate`);
+  process.stdout.write(JSON.stringify(j.pipeline, null, 2) + '\n');
+}
+
+async function cmdTaskPipelineDelete(argv) {
+  const usage = usageTaskPipelineDelete;
+  const id = argv.shift();
+  if (!id || id.startsWith('--')) usage();
+  // A misspelt option must never delete a pipeline: checked before DELETE.
+  refuseLeftovers(argv, usage);
+  await http('DELETE', `/api/kanban/pipelines/${encodeURIComponent(id)}`, undefined, undefined, KANBAN_PIPELINE_ROUTE);
+  process.stdout.write(`Kanban pipeline ${id} deleted\n`);
+}
+
+function usageTaskPipelinePropose() {
+  process.stderr.write('usage: timon task pipeline propose --rationale TEXT [--pipeline ID --version N] [--name TEXT] [--id ID] [--file PATH]\n' +
+    '       (inside a mission: a card the user creates or dismisses, nothing stored before; without --pipeline, a new\n' +
+    '        pipeline whose steps come from --file or stdin; with it, a change from version N, --file giving the new steps)\n');
+  process.exit(64);
+}
+
+/** A version number given as a flag, or a usage error. */
+function takeProposalVersion(argv, usage, cmd) {
+  const version = takeValueFlag(argv, 'version', usage, cmd);
+  if (version !== undefined && !/^[1-9]\d*$/.test(version)) {
+    process.stderr.write(`${cmd}: --version needs a version number\n`);
+    usage();
+  }
+  return version === undefined ? undefined : Number(version);
+}
+
+/** What a proposal answers: its id, its state, when it expires, what to do next. */
+function printProposal(j) {
+  process.stdout.write(JSON.stringify({ id: j.id, status: j.status, expires_at: j.expires_at, message: j.message }, null, 2) + '\n');
+}
+
+async function cmdTaskPipelinePropose(argv) {
+  const usage = usageTaskPipelinePropose;
+  const cmd = 'timon task pipeline propose';
+  const rationale = takeValueFlag(argv, 'rationale', usage, cmd);
+  const pipeline = takeValueFlag(argv, 'pipeline', usage, cmd);
+  const version = takeProposalVersion(argv, usage, cmd);
+  const name = takeValueFlag(argv, 'name', usage, cmd);
+  const id = takeValueFlag(argv, 'id', usage, cmd);
+  const file = takeValueFlag(argv, 'file', usage, cmd);
+  refuseLeftovers(argv, usage, cmd);
+  if (rationale === undefined) usage();
+  if ((pipeline === undefined) !== (version === undefined)) usage();
+  const body = {};
+  if (pipeline === undefined) {
+    Object.assign(body, await readKanbanPipelineFile(file, usage));
+    if (id !== undefined) body.id = id;
+    if (name !== undefined) body.name = name;
+    if (!body.name) usage();
+  } else {
+    if (id !== undefined || (name === undefined && file === undefined)) usage();
+    body.pipeline_id = pipeline;
+    body.version = version;
+    if (name !== undefined) body.name = name;
+    if (file !== undefined) {
+      const fromFile = await readKanbanPipelineFile(file, usage);
+      body.steps = fromFile.steps;
+      if ('landing' in fromFile) body.landing = fromFile.landing;
+    }
+  }
+  body.rationale = rationale;
+  printProposal(await http('POST', '/api/kanban/pipeline-proposals', body));
+}
+
+async function cmdTaskPipeline(argv) {
+  const [sub, ...rest] = argv;
+  switch (sub) {
+    case 'list':      return cmdTaskPipelineList();
+    case 'get':       return cmdTaskPipelineGet(rest);
+    case 'create':    return cmdTaskPipelineCreate(rest);
+    case 'update':    return cmdTaskPipelineUpdate(rest);
+    case 'duplicate': return cmdTaskPipelineDuplicate(rest);
+    case 'propose':   return cmdTaskPipelinePropose(rest);
+    case 'delete':
+    case 'rm':        return cmdTaskPipelineDelete(rest);
+    default:
+      process.stderr.write('usage: timon task pipeline <list|get|create|update|duplicate|propose|delete> …\n');
+      process.exit(64);
+  }
+}
+
+/* ─── Kanban step library (reusable step templates) ─── */
+
+// Usage lines written as literals: the CLI reference is generated from them.
+function usageTaskStepCreate() {
+  process.stderr.write('usage: timon task step create --name TEXT [--id ID] [--file PATH]  (or pipe the JSON on stdin)\n' +
+    '       (the JSON: { "id"?, "name"?, "executor", "kind"?, "runner"?, "instructions"?, "output"?, "proof"?, … })\n');
+  process.exit(64);
+}
+
+function usageTaskStepUpdate() {
+  process.stderr.write('usage: timon task step update <id> [--name TEXT] [--file PATH] [--reset FIELD,…] [--version N]\n' +
+    '       (--file: the fields to change, as JSON, a field left out is kept; --reset: the fields put back to their default,\n' +
+    '        among icon, description, runner, assignee, instructions, backend, model, fallbackBackend, fallbackModel, capabilities;\n' +
+    '        --version: the version you started from)\n');
+  process.exit(64);
+}
+
+function usageTaskStepDuplicate() {
+  process.stderr.write('usage: timon task step duplicate <id> [--id NEW_ID] [--name TEXT]\n');
+  process.exit(64);
+}
+
+function usageTaskStepDelete() {
+  process.stderr.write('usage: timon task step delete <id>\n');
+  process.exit(64);
+}
+
+function usageTaskStepGet() {
+  process.stderr.write('usage: timon task step get <id> [--version N]\n');
+  process.exit(64);
+}
+
+const KANBAN_STEP_CMD = 'timon task step';
+// The route printed when a request on one template fails: the id stays out of stderr.
+const KANBAN_STEP_ROUTE = '/api/kanban/steps/:id';
+/** The template fields a file may carry, passed through as they are. */
+const KANBAN_STEP_FIELDS = [
+  'icon', 'description', 'executor', 'kind', 'runner', 'assignee', 'instructions',
+  'backend', 'model', 'fallbackBackend', 'fallbackModel', 'output', 'proof', 'capabilities',
+];
+
+/** The JSON object of `--file` (or stdin when no file is given): a template's
+ *  fields, with `id` and `name` when the file gives them. Unknown keys stay
+ *  out: the route would refuse them, and they could be anything. */
+async function readKanbanStepFile(file, usage) {
+  let raw;
+  if (file !== undefined) {
+    raw = fs.readFileSync(file, 'utf8');
+  } else {
+    if (process.stdin.isTTY) {
+      process.stderr.write('timon: pipe the step template JSON on stdin or pass --file PATH\n');
+      process.exit(64);
+    }
+    raw = await readAll(process.stdin);
+  }
+  let parsed;
+  try {
+    parsed = JSON.parse(raw);
+  } catch {
+    // Never the parser's message: it quotes the text around the fault.
+    process.stderr.write('timon: the step template file is not valid JSON\n');
+    usage();
+  }
+  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+    process.stderr.write('timon: the JSON must be an object with the template\'s fields\n');
+    usage();
+  }
+  const out = {};
+  if (typeof parsed.id === 'string') out.id = parsed.id;
+  if (typeof parsed.name === 'string') out.name = parsed.name;
+  for (const key of KANBAN_STEP_FIELDS) if (parsed[key] !== undefined) out[key] = parsed[key];
+  return out;
+}
+
+function takeVersion(argv, usage) {
+  const version = takeValueFlag(argv, 'version', usage, KANBAN_STEP_CMD);
+  if (version !== undefined && !/^[1-9]\d*$/.test(version)) {
+    process.stderr.write(`${KANBAN_STEP_CMD}: --version needs a version number\n`);
+    usage();
+  }
+  return version === undefined ? undefined : Number(version);
+}
+
+async function cmdTaskStepList() {
+  const j = await http('GET', '/api/kanban/steps');
+  process.stdout.write(JSON.stringify(j.templates || [], null, 2) + '\n');
+}
+
+async function cmdTaskStepGet(argv) {
+  const usage = usageTaskStepGet;
+  const id = argv.shift();
+  if (!id || id.startsWith('--')) usage();
+  const version = takeVersion(argv, usage);
+  refuseLeftovers(argv, usage, KANBAN_STEP_CMD);
+  const query = version !== undefined ? `?version=${version}` : '';
+  const j = await http('GET', `/api/kanban/steps/${encodeURIComponent(id)}${query}`, undefined, undefined, KANBAN_STEP_ROUTE);
+  process.stdout.write(JSON.stringify(j.template, null, 2) + '\n');
+}
+
+async function cmdTaskStepCreate(argv) {
+  const usage = usageTaskStepCreate;
+  const name = takeValueFlag(argv, 'name', usage, KANBAN_STEP_CMD);
+  const id = takeValueFlag(argv, 'id', usage, KANBAN_STEP_CMD);
+  const file = takeValueFlag(argv, 'file', usage, KANBAN_STEP_CMD);
+  refuseLeftovers(argv, usage, KANBAN_STEP_CMD);
+  const body = await readKanbanStepFile(file, usage);
+  if (name !== undefined) body.name = name;
+  if (id !== undefined) body.id = id;
+  if (!body.name) usage();
+  const j = await http('POST', '/api/kanban/steps', body);
+  process.stdout.write(JSON.stringify(j.template, null, 2) + '\n');
+}
+
+async function cmdTaskStepUpdate(argv) {
+  const usage = usageTaskStepUpdate;
+  const id = argv.shift();
+  if (!id || id.startsWith('--')) usage();
+  const name = takeValueFlag(argv, 'name', usage, KANBAN_STEP_CMD);
+  const version = takeVersion(argv, usage);
+  const file = takeValueFlag(argv, 'file', usage, KANBAN_STEP_CMD);
+  const reset = takeValueFlag(argv, 'reset', usage, KANBAN_STEP_CMD);
+  refuseLeftovers(argv, usage, KANBAN_STEP_CMD);
+  if (name === undefined && file === undefined && reset === undefined) usage();
+  const body = {};
+  if (name !== undefined) body.name = name;
+  if (reset !== undefined) {
+    // The daemon judges each name against the fields it resets.
+    const fields = reset.split(',').map((f) => f.trim()).filter(Boolean);
+    if (fields.length === 0) usage();
+    body.reset = fields;
+  }
+  if (file !== undefined) {
+    // The id is the argument's; a name given as a flag wins over the file's.
+    const { id: _ignored, name: fileName, ...fields } = await readKanbanStepFile(file, usage);
+    if (name === undefined && fileName !== undefined) body.name = fileName;
+    Object.assign(body, fields);
+  }
+  if (version !== undefined) body.version = version;
+  const j = await http('PATCH', `/api/kanban/steps/${encodeURIComponent(id)}`, body, undefined, KANBAN_STEP_ROUTE);
+  process.stdout.write(JSON.stringify(j.template, null, 2) + '\n');
+}
+
+async function cmdTaskStepDuplicate(argv) {
+  const usage = usageTaskStepDuplicate;
+  const id = argv.shift();
+  if (!id || id.startsWith('--')) usage();
+  const newId = takeValueFlag(argv, 'id', usage, KANBAN_STEP_CMD);
+  const name = takeValueFlag(argv, 'name', usage, KANBAN_STEP_CMD);
+  refuseLeftovers(argv, usage, KANBAN_STEP_CMD);
+  const body = {};
+  if (newId !== undefined) body.id = newId;
+  if (name !== undefined) body.name = name;
+  const j = await http('POST', `/api/kanban/steps/${encodeURIComponent(id)}/duplicate`, body, undefined, `${KANBAN_STEP_ROUTE}/duplicate`);
+  process.stdout.write(JSON.stringify(j.template, null, 2) + '\n');
+}
+
+async function cmdTaskStepDelete(argv) {
+  const usage = usageTaskStepDelete;
+  const id = argv.shift();
+  if (!id || id.startsWith('--')) usage();
+  // A misspelt option must never delete a template: checked before DELETE.
+  refuseLeftovers(argv, usage, KANBAN_STEP_CMD);
+  await http('DELETE', `/api/kanban/steps/${encodeURIComponent(id)}`, undefined, undefined, KANBAN_STEP_ROUTE);
+  process.stdout.write(`Kanban step template ${id} deleted\n`);
+}
+
+function usageTaskStepPropose() {
+  process.stderr.write('usage: timon task step propose --rationale TEXT [--template ID --version N] [--name TEXT] [--id ID] [--file PATH] [--reset FIELD,…]\n' +
+    '       (inside a mission: a card the user creates or dismisses, nothing stored before; without --template, a new\n' +
+    '        template whose fields come from --file or stdin; with it, a change from version N)\n');
+  process.exit(64);
+}
+
+async function cmdTaskStepPropose(argv) {
+  const usage = usageTaskStepPropose;
+  const cmd = 'timon task step propose';
+  const rationale = takeValueFlag(argv, 'rationale', usage, cmd);
+  const template = takeValueFlag(argv, 'template', usage, cmd);
+  const version = takeProposalVersion(argv, usage, cmd);
+  const name = takeValueFlag(argv, 'name', usage, cmd);
+  const id = takeValueFlag(argv, 'id', usage, cmd);
+  const file = takeValueFlag(argv, 'file', usage, cmd);
+  const reset = takeValueFlag(argv, 'reset', usage, cmd);
+  refuseLeftovers(argv, usage, cmd);
+  if (rationale === undefined) usage();
+  if ((template === undefined) !== (version === undefined)) usage();
+  let body;
+  if (template === undefined) {
+    if (reset !== undefined) usage();
+    body = await readKanbanStepFile(file, usage);
+    if (id !== undefined) body.id = id;
+    if (name !== undefined) body.name = name;
+    if (!body.name) usage();
+  } else {
+    if (id !== undefined || (name === undefined && file === undefined && reset === undefined)) usage();
+    body = { template_id: template, version };
+    if (file !== undefined) {
+      // The id is the flag's; a name given as a flag wins over the file's.
+      const { id: _ignored, name: fileName, ...fields } = await readKanbanStepFile(file, usage);
+      if (fileName !== undefined) body.name = fileName;
+      Object.assign(body, fields);
+    }
+    if (name !== undefined) body.name = name;
+    if (reset !== undefined) {
+      const fields = reset.split(',').map((f) => f.trim()).filter(Boolean);
+      if (fields.length === 0) usage();
+      body.reset = fields;
+    }
+  }
+  body.rationale = rationale;
+  printProposal(await http('POST', '/api/kanban/step-proposals', body));
+}
+
+async function cmdTaskStep(argv) {
+  const [sub, ...rest] = argv;
+  switch (sub) {
+    case 'list':      return cmdTaskStepList();
+    case 'get':       return cmdTaskStepGet(rest);
+    case 'create':    return cmdTaskStepCreate(rest);
+    case 'update':    return cmdTaskStepUpdate(rest);
+    case 'duplicate': return cmdTaskStepDuplicate(rest);
+    case 'propose':   return cmdTaskStepPropose(rest);
+    case 'delete':
+    case 'rm':        return cmdTaskStepDelete(rest);
+    default:
+      process.stderr.write('usage: timon task step <list|get|create|update|duplicate|propose|delete> …\n');
+      process.exit(64);
+  }
+}
+
+/* ─── Kanban proposals (a pipeline or a step an agent proposed) ─── */
+
+function usageTaskProposalGet() {
+  process.stderr.write('usage: timon task proposal get <id>\n');
+  process.exit(64);
+}
+
+async function cmdTaskProposal(argv) {
+  const [sub, ...rest] = argv;
+  if (sub !== 'get') usageTaskProposalGet();
+  const id = rest.shift();
+  if (!id || id.startsWith('--')) usageTaskProposalGet();
+  refuseLeftovers(rest, usageTaskProposalGet, 'timon task proposal get');
+  const j = await http('GET', `/api/kanban/proposals/${encodeURIComponent(id)}`, undefined, undefined, '/api/kanban/proposals/:id');
+  process.stdout.write(JSON.stringify(j.proposal, null, 2) + '\n');
+}
+
 async function cmdTask(argv) {
   const [sub, ...rest] = argv;
   switch (sub) {
+    case 'pipeline': return cmdTaskPipeline(rest);
+    case 'step':     return cmdTaskStep(rest);
+    case 'proposal': return cmdTaskProposal(rest);
     case 'list':    return cmdTaskList(rest);
     case 'get':     return cmdTaskGet(rest);
     case 'create':  return cmdTaskCreate(rest);
@@ -2795,7 +3398,7 @@ async function cmdTask(argv) {
     case 'delete':  return cmdTaskDelete(rest);
     case 'rm':      return cmdTaskDelete(rest);
     default:
-      process.stderr.write('usage: timon task <list|get|create|done|block|mark-as-done|mark-as-failed|mark-merged|attach|retry|update|delete> …\n');
+      process.stderr.write('usage: timon task <list|get|create|done|block|mark-as-done|mark-as-failed|mark-merged|attach|retry|update|delete|pipeline> …\n');
       process.exit(64);
   }
 }
@@ -3339,10 +3942,14 @@ async function cmdProjectWrite(verb, argv) {
     const value = takeFlag(rest, key);
     if (value !== undefined) body[key] = value;
   }
+  // The project's default pipeline: an update only, judged by the daemon; empty clears it.
+  const defaultPipeline = verb === 'update' ? takeFlag(rest, 'default-pipeline') : undefined;
+  if (defaultPipeline !== undefined) body.default_pipeline = defaultPipeline === '' ? null : defaultPipeline;
   const slug = rest[0];
   if (!slug || rest.length > 1) {
     process.stderr.write(`usage: timon project ${verb} <slug> [--name TEXT] [--cwd PATH] [--workspace NAME] [--create-workspace]\n` +
-      '       [--color #RRGGBB] [--icon TEXT] [--speech TEXT] [--kind TEXT] [--status TEXT]\n');
+      '       [--color #RRGGBB] [--icon TEXT] [--speech TEXT] [--kind TEXT] [--status TEXT]' +
+      (verb === 'update' ? ' [--default-pipeline ID]' : '') + '\n');
     process.exit(64);
   }
   if (verb === 'create') {
@@ -3544,8 +4151,13 @@ async function cmdPipelineDelete(argv) {
   process.stdout.write(`pipeline ${id} deleted\n`);
 }
 
+// The legacy templates keep working; this line points people to Kanban
+// pipelines. stderr only: scripts parse what these commands print on stdout.
+const PIPELINE_DEPRECATION = 'timon pipeline is deprecated: use timon task pipeline (Kanban pipelines) instead\n';
+
 async function cmdPipeline(argv) {
   const [sub, ...rest] = argv;
+  process.stderr.write(PIPELINE_DEPRECATION);
   switch (sub) {
     case 'list':       return cmdPipelineList();
     case 'get':        return cmdPipelineGet(rest);
@@ -5330,7 +5942,7 @@ async function approvePluginSpawn(result, rest, approverSpec) {
   if (!approve) {
     return {
       state: 'none',
-      text: 'missions: NOT allowed — its first mission will be refused. Allow it from its sheet in Plugins, '
+      text: 'missions: NOT allowed — its first mission will be refused. Allow it from its sheet in Marketplace, '
         + 'or add it to pluginPolicy.spawn.approved in timon.config.json',
     };
   }
@@ -5346,7 +5958,7 @@ async function approvePluginSpawn(result, rest, approverSpec) {
     return {
       state: 'none',
       text: `missions: NOT allowed — this instance has several superadmins (${who.emails.join(', ')}): `
-        + 'name whose subscription its missions use with --approver <email>, or allow it from its sheet in Plugins',
+        + 'name whose subscription its missions use with --approver <email>, or allow it from its sheet in Marketplace',
     };
   }
   if (who.kind === 'unknown') {
@@ -5363,7 +5975,7 @@ async function approvePluginSpawn(result, rest, approverSpec) {
     ...(who.kind === 'named' ? { approver: who.email } : {}),
     text: `missions: allowed (pluginPolicy.spawn.approved), ${quota}`
       + (who.kind === 'named' ? `, on the subscription of ${who.email}` : '')
-      + '. A daemon already running applies it after its restart; allowing it from its sheet in Plugins applies it at once',
+      + '. A daemon already running applies it after its restart; allowing it from its sheet in Marketplace applies it at once',
   };
 }
 
@@ -5372,6 +5984,17 @@ async function cmdPlugin(argv) {
   const json = rest.includes('--json') || argv.includes('--json');
   // Before the install module: a check reads a folder, nothing of ~/.timon/plugins.
   if (sub === 'check') return cmdPluginCheck(rest);
+  // The catalog is the daemon's: these talk to it, and never write the plugins folder themselves.
+  if (CATALOG_SUBCOMMANDS.has(sub)) {
+    return cmdPluginCatalog(sub, rest, {
+      httpRaw,
+      confirm,
+      api: API,
+      out: (text) => process.stdout.write(text),
+      err: (text) => process.stderr.write(text),
+      exit: (code) => process.exit(code),
+    });
+  }
   const mod = await loadDist('plugins/install');
 
   switch (sub) {
@@ -5536,7 +6159,7 @@ async function cmdPlugin(argv) {
         process.stderr.write('usage: timon plugin remove <id>\n');
         process.exit(64);
       }
-      const { pkg, children, agents, automations, webhooks, httpHosts, secretGrants, spawnApprovals, kanbanProjects, connections, connectionsFailed, mcpServers, accountLinks, accountLinksFailed } = await mod.removePlugin(id);
+      const { pkg, children, agents, automations, webhooks, httpHosts, secretGrants, spawnApprovals, kanbanProjects, connections, connectionsFailed, mcpServers, accountLinks, accountLinksFailed, googleGrants, autoUpdates } = await mod.removePlugin(id);
       process.stdout.write(`${pkg} uninstalled (data and settings kept)\n`);
       // Not kept, unlike settings: a package republished under the same id must not inherit them.
       if (webhooks?.length) process.stdout.write(`webhook secrets deleted: ${webhooks.join(', ')} (a reinstall needs new ones)\n`);
@@ -5550,6 +6173,8 @@ async function cmdPlugin(argv) {
       // Same reason: an approved connection opens its address to whoever holds the id.
       if (connections?.length) process.stdout.write(`user connections sent back to approval, their keys deleted: ${connections.join(', ')} (after a reinstall: approve them again, their owners re-enter their keys)\n`);
       if (mcpServers?.length) process.stdout.write(`consented MCP servers detached and removed: ${mcpServers.join(', ')}\n`);
+      if (googleGrants?.length) process.stdout.write(`access to Google accounts withdrawn: ${googleGrants.join(', ')} (a reinstall must be allowed again)\n`);
+      if (autoUpdates?.length) process.stdout.write(`automatic updates switched off: ${autoUpdates.join(', ')}\n`);
       // Same reason: an account's holder accepted this package acting for them, not whatever comes next under its id.
       if (accountLinks?.length) process.stdout.write(`account links revoked: ${accountLinks.join(', ')} (after a reinstall: the plugin asks again, the holders accept again)\n`);
       // The package is gone, so this command cannot be run again to finish the job.

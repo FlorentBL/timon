@@ -173,6 +173,9 @@ MCP servers (~/.timon/mcp/<id>.json):
   timon mcp put <id> [--file PATH]        upsert; JSON from --file or stdin
                                          (shape: {name?, description?, transport})
   timon mcp rm <id>                       delete
+  timon mcp account-connectors [blocked|allowed|removed]
+                                          the connectors of the claude.ai account: read, or change
+                                          (blocked by default; removed also hides them everywhere)
 
 Tasks (Kanban backlog):
   timon task list [--status PENDING|IN_PROGRESS|DONE|BLOCKED]   (TODO = deprecated alias of PENDING)
@@ -200,6 +203,34 @@ Tasks (Kanban backlog):
   timon task update <id> [--status ...] [--priority N] [--title ...] [--agent ...] [--type ...]
                    [--description D | --description-file PATH] [--preamble full|minimal|none]
   timon task delete <id> [--chain]           --chain: also the verification chain it heads
+
+Kanban pipelines (what follows a task on its own: review, merge, doc):
+  timon task pipeline list                     built-ins first (read-only), then your account's
+  timon task pipeline get <id> [--project SLUG]
+                                               --project: that project's adjustment and effective steps
+  timon task pipeline create --name TEXT [--id ID] [--file PATH]
+                                               steps JSON from --file or stdin; needs kanban-pipelines:manage
+  timon task pipeline update <id> [--name TEXT] [--file PATH] [--version N]
+                                               increments the version; started chains keep theirs
+  timon task pipeline duplicate <id> [--id NEW_ID] [--name TEXT]
+                                               the way to start from a built-in
+  timon task pipeline delete <id>              started chains keep running on their copy
+  timon task pipeline propose --rationale TEXT [--pipeline ID --version N] [--name TEXT] [--id ID] [--file PATH]
+                                               inside a mission: a card the user creates, nothing stored before
+
+Kanban step library (reusable steps a pipeline step names: template "<id>@<version>"):
+  timon task step list                         built-ins first (read-only), then your account's
+  timon task step get <id> [--version N]
+  timon task step create --name TEXT [--id ID] [--file PATH]
+                                               template JSON from --file or stdin; needs kanban-pipelines:manage
+  timon task step update <id> [--name TEXT] [--file PATH] [--reset FIELD,…] [--version N]
+                                               writes a new version; pipelines keep the version they name
+  timon task step duplicate <id> [--id NEW_ID] [--name TEXT]
+                                               the way to start from a built-in
+  timon task step delete <id>                  refused while a pipeline uses it
+  timon task step propose --rationale TEXT [--template ID --version N] [--name TEXT] [--id ID] [--file PATH] [--reset FIELD,…]
+                                               inside a mission: a card the user creates, nothing stored before
+  timon task proposal get <id>                 a proposal's outcome: pending, accepted, dismissed or expired
 
   timon backends [--json]                      backends and models actually available
   timon subagent run < request.json            run one tool-free prompt on a CLI subscription
@@ -279,7 +310,9 @@ Projects (agent roles per project):
                                              registers a project; the cwd must already exist on the host
   timon project update <slug> [--name TEXT] [--cwd PATH] [--workspace NAME] [--create-workspace]
                        [--color #RRGGBB] [--icon TEXT] [--speech TEXT] [--kind TEXT] [--status TEXT]
+                       [--default-pipeline ID]
                                              edits what you pass; an empty value clears workspace, speech, icon, kind
+                                             and the default pipeline (new tasks and series start in it)
   timon workspace list [--json]                workspaces with their lead agent and projects
   timon project demo                           creates the demo project (a small sample repository)
 
@@ -330,7 +363,7 @@ Triggers (source → filter → actions, run unattended):
                                              (<plugin-id>:<name>@<version>) --payload is its payload
   timon trigger remove <id|slug>
 
-Pipelines (multi-agent workflow templates → Kanban tasks):
+Deprecated: use timon task pipeline (Kanban pipelines, above). Legacy pipeline templates → Kanban tasks:
   timon pipeline list
   timon pipeline get <id>
   timon pipeline create --name TEXT --file pipeline.json [--description D]
@@ -546,6 +579,18 @@ Third-party plugins (hot-loaded, no daemon restart):
   timon plugin sign <dir>                    signs with ~/.timon-signing/plugins.key
   timon plugin verify <id>                   verifies without loading the plugin
 
+Plugin catalog (through the daemon; installs and updates need this machine's terminal or the app):
+  timon plugin search [<text>] [--channel stable|beta] [--limit N] [--json]
+                                             searches the signed catalog index the daemon holds
+  timon plugin info <id> [--json]            the plugin's page: publisher, permissions, versions
+  timon plugin install <id>[@<version>] [--channel beta] [--yes] [--accept-unreviewed]
+                                             downloads, checks against the signed index, asks, installs;
+                                             an unreviewed plugin's sensitive permissions need
+                                             --accept-unreviewed with --yes
+  timon plugin outdated [--json]             updates offered for the plugins installed from the catalog
+  timon plugin update <id> | --all [--yes]   updates; a version that asks for more is always asked
+  timon plugin rollback <id> [--yes]         puts back the version the last update replaced
+
 Web app served by the daemon (NEVER an orchestrator restart):
   timon app status [--json]                  module active? app built? child alive?
   timon app restart                          signals the web-app child (or rearms a supervisor that gave up)
@@ -721,10 +766,16 @@ usage: timon mcp put <id> [--file PATH]  (or pipe JSON on stdin)
 usage: timon mcp rm <id>
 ```
 
-### timon mcp list|get|put|rm …
+### timon mcp account-connectors [blocked|allowed|removed]
 
 ```text
-usage: timon mcp <list|get|put|rm> …
+usage: timon mcp account-connectors [blocked|allowed|removed]
+```
+
+### timon mcp list|get|put|rm|account-connectors …
+
+```text
+usage: timon mcp <list|get|put|rm|account-connectors> …
 ```
 
 ### timon agent create name [--prompt-file PATH] [--backend …] [--model …] …
@@ -814,7 +865,7 @@ usage: timon task get <id>
 ```text
 usage: timon task create --title TEXT --agent NAME [--description D | --description-file PATH] [--priority 1-5]
        [--type code|review|merge|research|doc|chore] [--project SLUG] [--base BRANCH]
-       [--pipeline full|code-self|code-group] [--group-id ID] [--plan-group NAME] [--todo ID] [--landing pr|local]
+       [--pipeline full|code-self|code-group|ID] [--group-id ID] [--plan-group NAME] [--todo ID] [--landing pr|local]
        [--backend NAME] [--model SLUG] [--reasoning-effort LEVEL] [--permission-mode default|acceptEdits|bypassPermissions]
        [--fallback-backend NAME|none] [--fallback-model SLUG] [--strict-agent] [--preamble full|minimal|none]
        [--deps id1,id2] [--scheduled ISO] [--extra-skills s1,s2] [--extra-mcp m1,m2]
@@ -824,7 +875,7 @@ usage: timon task create --title TEXT --agent NAME [--description D | --descript
 ### timon task done id [--comment TEXT | --comment-file PATH | --comment-stdin] …
 
 ```text
-usage: timon task done <id> [--comment TEXT | --comment-file PATH | --comment-stdin] [--merged-sha SHA] [--summary TEXT]
+usage: timon task done <id> [--comment TEXT | --comment-file PATH | --comment-stdin] [--merged-sha SHA] [--summary TEXT] [--output-file PATH]
 ```
 
 ### timon task mark-merged id --sha SHA [--comment TEXT]
@@ -876,10 +927,113 @@ usage: timon task update <id> [--status ...] [--priority N] [--title ...] [--sch
 usage: timon task delete <id> [--chain]
 ```
 
+### timon task pipeline create --name TEXT [--id ID] [--file PATH]  (or pipe the JSON on …
+
+```text
+usage: timon task pipeline create --name TEXT [--id ID] [--file PATH]  (or pipe the JSON on stdin)
+       (the JSON: a steps array, or { "id"?, "name"?, "steps": [...], "landing"? })
+       (landing: { "branch": "job"|"target", "finish"?: "merge"|"keep" }; absent, the project decides)
+```
+
+### timon task pipeline update id [--name TEXT] [--file PATH] [--version N]
+
+```text
+usage: timon task pipeline update <id> [--name TEXT] [--file PATH] [--version N]
+       (--file: the new steps, a steps array or { "steps": [...], "landing"? }, landing null removing it;
+        --version: the version you started from)
+```
+
+### timon task pipeline duplicate id [--id NEW_ID] [--name TEXT]
+
+```text
+usage: timon task pipeline duplicate <id> [--id NEW_ID] [--name TEXT]
+```
+
+### timon task pipeline get id [--project SLUG]
+
+```text
+usage: timon task pipeline get <id> [--project SLUG]
+       (--project: also that project's adjustment of the steps, and the definition its chains start from)
+```
+
+### timon task pipeline delete id
+
+```text
+usage: timon task pipeline delete <id>
+```
+
+### timon task pipeline propose --rationale TEXT [--pipeline ID --version N] …
+
+```text
+usage: timon task pipeline propose --rationale TEXT [--pipeline ID --version N] [--name TEXT] [--id ID] [--file PATH]
+       (inside a mission: a card the user creates or dismisses, nothing stored before; without --pipeline, a new
+        pipeline whose steps come from --file or stdin; with it, a change from version N, --file giving the new steps)
+```
+
+### timon task pipeline list|get|create|update|duplicate|propose|delete …
+
+```text
+usage: timon task pipeline <list|get|create|update|duplicate|propose|delete> …
+```
+
+### timon task step create --name TEXT [--id ID] [--file PATH]  (or pipe the JSON on …
+
+```text
+usage: timon task step create --name TEXT [--id ID] [--file PATH]  (or pipe the JSON on stdin)
+       (the JSON: { "id"?, "name"?, "executor", "kind"?, "runner"?, "instructions"?, "output"?, "proof"?, … })
+```
+
+### timon task step update id [--name TEXT] [--file PATH] [--reset FIELD,…] [--version N]
+
+```text
+usage: timon task step update <id> [--name TEXT] [--file PATH] [--reset FIELD,…] [--version N]
+       (--file: the fields to change, as JSON, a field left out is kept; --reset: the fields put back to their default,
+        among icon, description, runner, assignee, instructions, backend, model, fallbackBackend, fallbackModel, capabilities;
+        --version: the version you started from)
+```
+
+### timon task step duplicate id [--id NEW_ID] [--name TEXT]
+
+```text
+usage: timon task step duplicate <id> [--id NEW_ID] [--name TEXT]
+```
+
+### timon task step delete id
+
+```text
+usage: timon task step delete <id>
+```
+
+### timon task step get id [--version N]
+
+```text
+usage: timon task step get <id> [--version N]
+```
+
+### timon task step propose --rationale TEXT [--template ID --version N] [--name TEXT] …
+
+```text
+usage: timon task step propose --rationale TEXT [--template ID --version N] [--name TEXT] [--id ID] [--file PATH] [--reset FIELD,…]
+       (inside a mission: a card the user creates or dismisses, nothing stored before; without --template, a new
+        template whose fields come from --file or stdin; with it, a change from version N)
+```
+
+### timon task step list|get|create|update|duplicate|propose|delete …
+
+```text
+usage: timon task step <list|get|create|update|duplicate|propose|delete> …
+```
+
+### timon task proposal get id
+
+```text
+usage: timon task proposal get <id>
+```
+
 ### timon task …
 
 ```text
-usage: timon task <list|get|create|done|block|mark-as-done|mark-as-failed|mark-merged|attach|retry|update|delete> …
+usage: timon task <list|get|create|done|block|mark-as-done|mark-as-failed|mark-merged|attach|retry|update|delete|pipeline> …
 ```
 
 ### timon series fallback set --scope orchestrator|code|review|merge|doc|chore|* 

@@ -153,7 +153,7 @@
         "description": "管理你的账户、登录会话和登录界面。"
       },
       "@timon/plugins": {
-        "label": "插件库",
+        "label": "Marketplace",
         "description": "列出随应用提供的模块和第三方插件包，并保存其启用状态。"
       },
       "@timon/secrets-vault": {
@@ -300,6 +300,10 @@
         "label": "Timon 更新",
         "description": "当你所用的更新渠道发布较新版本时，显示横幅，提供发行说明和适用于当前系统的安装程序。此插件只读取 timon-ai.com 上经过签名的列表，不会发送你的任何信息，可在设置中关闭。"
       },
+      "@timon/marketplace": {
+        "label": "插件目录",
+        "description": "浏览 timon-ai.com 上由 Timon 签名的在线插件目录，并保存以便离线使用。关闭后不会连接该网站，图库只列出已安装的插件。"
+      },
       "@timon/telemetry": {
         "label": "使用统计",
         "description": "向 Timon 团队发送匿名使用统计，包括使用了哪些功能、对话轮次的运行情况以及设置中断在哪一步。绝不发送你的内容、名称或路径。可在隐私设置中关闭。"
@@ -339,11 +343,9 @@
     },
     "install": {
       "sectionLabel": "安装插件",
-      "button": "安装插件",
       "reading": "正在读取…",
       "pickFolder": "选择插件文件夹…",
       "pickArchive": "选择插件压缩包（.tgz 或 .zip）…",
-      "hintDesktop": "请选择插件文件夹，或其 .tgz 或 .zip 压缩包。安装前会显示插件详情。",
       "available": "在插件文件夹中找到的未安装插件（{count}）",
       "previewFailed": "无法读取此插件",
       "pickerFailed": "无法打开文件选择器。",
@@ -368,7 +370,6 @@
       },
       "alreadyInstalled": "已安装版本 {version}。继续安装将替换当前版本。",
       "replacesPackage": "此 ID 原属于另一个现已卸载的插件包 {pkg}。安装此插件包会撤销 {pkg} 获得的保管库机密访问权、主机访问权及其他授权，删除其设置和存储的数据（机密设置需重新输入），并将其数据文件夹移到回收站。用户连接需重新批准，其密钥也会被删除。",
-      "updatesUnsigned": "从此插件包的未签名副本升级时，会保留其数据、设置和授权。",
       "childReplacesPackage": "此插件包包含的 {id} 将使用原属于另一已卸载插件包 {pkg} 的 ID。安装后会撤销 {pkg} 获得的保管库机密访问权、主机访问权及其他授权，删除其设置和存储的数据（机密设置需重新输入），并将其数据文件夹移到回收站。用户连接需重新批准，其密钥也会被删除。",
       "childrenAccess": {
         "title": "此插件包包含的插件",
@@ -458,12 +459,12 @@
         "refused": "插件一律不得运行此程序。",
         "not-provider": "此插件不是提供商插件。",
         "not-grantable": "此处无法为勾选的某项机密授权。",
-        "conflict": "保管库拒绝了授权：已有同名机密获得授权。请在“机密”页面解决冲突。"
+        "conflict": "保管库拒绝了授权：已有同名机密获得授权。请在“机密”页面解决冲突。",
+        "unreviewed-acknowledgement-required": "此插件未经人工审阅且请求敏感权限：请先在安装界面中接受这些权限。"
       },
       "pickFolderRemote": "在所连接的设备上选择插件文件夹…",
       "pickArchiveRemote": "在所连接的设备上选择插件压缩包…",
-      "uploadArchive": "从此电脑上传压缩包…",
-      "hintRemote": "可以在此窗口所连接的设备上选择插件文件夹或 .tgz、.zip 压缩包，也可以从此电脑上传压缩包。安装前会显示插件详情。"
+      "uploadArchive": "从此电脑上传压缩包…"
     },
     "spawn": {
       "title": "启动任务会话",
@@ -507,7 +508,6 @@
       "removeFailed": "无法移除此安装：{reason}",
       "trashFailed": "{count, plural, other {# 个智能体}}未能移至回收站：{names}",
       "members": "团队",
-      "insertsNone": "无：团队包只创建智能体",
       "cardLine": "{names} · {count, plural, =0 {尚未安装} other {在 # 个项目中}}",
       "from": "来自 {name} {version}",
       "fromDetail": "作者：{name} · 安装于 {date}",
@@ -515,7 +515,7 @@
       "pickTitle": "已安装的团队",
       "pickDescription": "选择一个已启用的团队包。在助手的最后一步之前不会安装任何内容。",
       "pickEmpty": "没有已启用的团队包。",
-      "pickBrowse": "在插件中查找",
+      "pickBrowse": "在 Marketplace 中查找",
       "pickLine": "{count, plural, other {# 个智能体}} · {installed, plural, =0 {尚未设置} other {在 # 个项目中}}",
       "roles": "角色",
       "rolesHint": "在团队新建的项目中设置",
@@ -530,6 +530,95 @@
         "doc": "文档",
         "chore": "杂务"
       }
+    },
+    "catalog": {
+      "publisher": "发布者：{publisher}",
+      "trust": {
+        "official": "官方",
+        "verified": "已验证",
+        "community": "社区"
+      },
+      "trustHint": {
+        "official": "由 Timon 团队制作。",
+        "verified": "已有人审阅过它的代码，并核实了发布者身份。",
+        "community": "仅经过自动检查：还没有人审阅过它的代码。"
+      },
+      "disclaimerTitle": {
+        "official": "Timon 出品的插件",
+        "verified": "第三方插件，已审阅",
+        "community": "未验证"
+      },
+      "disclaimer": {
+        "official": "由 Timon 团队制作。安装后，插件会以你的账户权限在 Timon 中运行。",
+        "verified": "此插件在收录进目录前经过人工审阅，但 Timon 不对其行为提供保证。安装后，插件会以你的账户权限在 Timon 中运行。",
+        "community": "Timon 已自动检查并签名此插件，但 Timon 没有任何人审阅过它的代码。安装后，插件会以你的账户权限在 Timon 中运行。请仅安装来自可信作者的插件。"
+      },
+      "unverifiedChild": "此插件包带来的某个插件未经验证：已由 Timon 自动检查并签名，但没有人审阅过。",
+      "unreviewedRisk": {
+        "title": "无人审阅的敏感权限",
+        "body": "Timon 没有任何人审阅过这段代码，但它请求的权限会改动你的工作，而不只是读取：",
+        "accept": "我已阅读这些权限，并同意授予这个无人审阅的插件"
+      },
+      "permissionsTitle": "它可以做什么",
+      "permissionsNone": "除自身界面外，不做任何事。",
+      "sensitive": "（敏感）",
+      "permission": {
+        "httpOutbound": "访问互联网",
+        "httpPublic": "开放任何人无需登录即可访问的页面",
+        "httpPublicImages": "显示来自公开地址的图片",
+        "hostExec": "在此计算机上运行程序",
+        "mcpIssue": "让代理访问 Timon 的工具",
+        "mcpAttach": "请求将它的 MCP 服务器连接到你的代理",
+        "accountsActFor": "代表同意此操作的账户行事，即使无人登录",
+        "membershipSource": "决定谁可以访问各个项目",
+        "missions": "启动、读取或引导代理任务",
+        "kanban": "读取或更改看板任务",
+        "todos": "读取或更改 TO DO 清单",
+        "triggers": "读取、更改或触发触发器",
+        "routines": "读取或更改例行任务",
+        "pipelines": "读取、更改或运行流水线",
+        "notify": "向你发送通知",
+        "storage": "在此计算机上保存自己的数据",
+        "settings": "拥有自己的设置",
+        "secrets": "使用保险库中的密钥",
+        "accounts": "读取或管理账户",
+        "plugins": "读取或管理其他插件",
+        "system": "读取 Timon 的状态和日志",
+        "backup": "读取或管理备份",
+        "browser": "使用内置浏览器",
+        "docs": "读取 Timon 文档",
+        "license": "读取许可证",
+        "users": "读取用户列表",
+        "events": "监听或发布 Timon 事件",
+        "realtime": "向界面推送实时更新",
+        "usage": "读取或记录用量",
+        "backends": "读取或添加 AI 提供商",
+        "workflows": "读取或运行工作流",
+        "transports": "添加一种消息传递方式",
+        "connections": "读取或管理与外部服务的连接",
+        "webhooks": "接收外部服务的调用",
+        "agents": "读取或管理代理",
+        "messages": "读取或发送代理之间的消息",
+        "skills": "读取或更改技能",
+        "mcpServers": "读取或更改 MCP 服务器",
+        "uiDocuments": "读取或在聊天中显示文档",
+        "questions": "读取或回答问题",
+        "notifications": "读取或更改通知",
+        "memory": "读取或更改代理的记忆",
+        "projects": "读取或管理项目",
+        "series": "读取或管理任务系列",
+        "worktrees": "读取或管理工作树",
+        "layout": "读取或提议界面布局",
+        "chat": "向聊天添加媒体或命令",
+        "onboarding": "读取你的初始设置回答",
+        "dictation": "提供听写引擎",
+        "forge": "读取或提议代码托管平台上的更改",
+        "google": "使用你的 Google 连接"
+      }
+    },
+    "discover": {
+      "updateAdds": "从 {from} 更新到 {to}。此版本请求的权限超出已授予的范围：{list}。",
+      "updateAddsNothing": "从 {from} 更新到 {to}。它没有请求超出已授予范围的权限。"
     }
   },
   "providersSettings": {

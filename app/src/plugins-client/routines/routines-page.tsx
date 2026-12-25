@@ -21,9 +21,10 @@ import { strictTypeMatters } from '../triggers/model';
 import { TriggerModal, TriggerModalTitle } from '../triggers/modal';
 import { PICKER_INPUT, SchedulePicker, type ScheduleValue } from '../triggers/schedule-picker';
 import { cn } from '@/lib/utils';
+import { pickableServers, type AccountConnectorsState } from '@/lib/account-connectors';
 
 type Agent = { name: string; project?: string | null; role?: string | null };
-type McpSummary = { id: string };
+type McpSummary = { id: string; source?: string };
 
 const TASK_TYPES = ['code', 'review', 'merge', 'research', 'doc', 'chore'] as const;
 const LABEL = 'mb-1 block text-[12px] text-muted-foreground';
@@ -53,7 +54,7 @@ export function RoutineDialog({
   const [enabled, setEnabled] = useState(routine ? routine.enabled === 1 : true);
   const [strictAgent, setStrictAgent] = useState(routine?.strict_agent === 1);
   const [mcpServers, setMcpServers] = useState<string[]>(() => parseJsonList(routine?.extra_mcp_servers));
-  const [mcps, setMcps] = useState<McpSummary[]>([]);
+  const [mcps, setMcps] = useState<{ servers?: McpSummary[]; account_connectors?: AccountConnectorsState }>({});
   const [saving, setSaving] = useState(false);
   const [serverError, setServerError] = useState<string | null>(null);
 
@@ -65,9 +66,9 @@ export function RoutineDialog({
   useEffect(() => {
     let cancelled = false;
     fetch('/api/ui/mcp', { cache: 'no-store' })
-      .then((r) => (r.ok ? r.json() as Promise<{ servers?: McpSummary[] }> : { servers: [] }))
-      .catch(() => ({ servers: [] }))
-      .then((j) => { if (!cancelled) setMcps(j.servers ?? []); });
+      .then((r) => (r.ok ? r.json() as Promise<{ servers?: McpSummary[]; account_connectors?: AccountConnectorsState }> : {}))
+      .catch(() => ({}))
+      .then((j) => { if (!cancelled) setMcps(j); });
     return () => { cancelled = true; };
   }, []);
 
@@ -201,7 +202,7 @@ export function RoutineDialog({
                   <span className={LABEL}>{t('routinesPage.mcpServers')}</span>
                   <ChipToggles
                     label={t('routinesPage.mcpServers')}
-                    options={mcps.map((m) => m.id)}
+                    options={pickableServers(mcps, mcpServers).map((m) => m.id)}
                     values={mcpServers}
                     onToggle={toggleMcp}
                     empty={t('routinesPage.noMcpServers')}

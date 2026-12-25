@@ -8,6 +8,7 @@
   "timon": {
     "id": "provider-pack-example",
     "apiVersion": 2,
+    "categories": ["ai"],
     "kind": "provider",
     "label": "Example provider pack",
     "description": "A declarative provider on the Codex provider's OpenAI Responses path.",

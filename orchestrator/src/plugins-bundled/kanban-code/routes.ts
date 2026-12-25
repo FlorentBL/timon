@@ -82,8 +82,9 @@ export function registerRoutes(app: Router): void {
 
   app.post('/api/tasks/:id/merged-sha', (req, res) => {
     if (!requireAuth(req, res)) return;
-    // `timon task done --merged-sha` records the sha here before its closing
-    // PUT: a mission may do it on the task it runs, like the closing itself.
+    // A mission may record the sha of the task it runs, like its closing.
+    // `timon task done --merged-sha` sends it inside the closing PUT instead, so a
+    // refused closing never leaves a sha behind; this route stays for others.
     if (!isOwnMissionTask(req, req.params.id) && rejectIfDenied(req, res, 'kanban:write')) return;
     const parsed = parseMergedShaBody(req.body);
     if (!parsed.ok) { res.status(400).json(apiError('task_body_invalid', parsed.error, { detail: parsed.error })); return; }
@@ -96,8 +97,8 @@ export function registerRoutes(app: Router): void {
       res.status(400).json(apiError('sha_invalid', 'sha (7-40 hex chars) required'));
       return;
     }
-    // `timon task done --merged-sha` records here first: a merge that is not
-    // proven is refused before a wrong sha lands on the task (TODO #1012).
+    // A merge that is not proven is refused before a wrong sha lands on the
+    // task (TODO #1012).
     // The sha of a PR task is the tip it published: none before `pr open`.
     const prRefusal = pullRequestCloseRefusal(task);
     if (prRefusal) { res.status(409).json(apiError('pr_not_opened', prRefusal, { detail: prRefusal })); return; }

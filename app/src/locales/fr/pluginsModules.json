@@ -1,0 +1,27 @@
+{
+  "pluginsModules": {
+    "title": "Modules de Timon",
+    "subtitle": "Livrés avec Timon et mis à jour avec lui. Éteignez ceux dont vous ne vous servez pas.",
+    "noMatch": "Aucun module ne correspond",
+    "alwaysOnHint": "Timon en a besoin pour fonctionner",
+    "group": {
+      "work": "Travail",
+      "chat": "Chat et widgets",
+      "connections": "Connexions",
+      "machine": "Navigateur et machine",
+      "foundation": "Socle"
+    },
+    "reason": {
+      "capability": "Il lui faut {capability} sur cette machine.",
+      "dependency": "Activez d’abord {module}.",
+      "degraded": "Une partie est coupée : {capability} manque sur cette machine."
+    },
+    "capability": {
+      "git": "Git",
+      "systemd": "le gestionnaire de services de Linux (systemd)",
+      "containers": "un moteur de conteneurs",
+      "gui": "une session graphique",
+      "grepai": "l’outil Grepai"
+    }
+  }
+}

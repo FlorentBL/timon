@@ -29,6 +29,7 @@ import {
 import { pageOpenerFor } from '../../users/surfaces.js';
 import {
   describeRoutes,
+  movedRoute,
   NAVIGATE_PROPOSAL_MAX_BYTES,
   NavigateProposal,
   pluginPages,
@@ -109,12 +110,14 @@ export function proposeNavigate(
       },
     };
   }
-  const { problems, warnings } = validateNavigateProposal(parsed.data, ownerPluginPages(caller, plugins), ownerCorePages(caller, plugins));
+  const { payload, warning } = movedRoute(parsed.data);
+  const { problems, warnings } = validateNavigateProposal(payload, ownerPluginPages(caller, plugins), ownerCorePages(caller, plugins));
   if (problems.length) return { status: 400, body: { error: 'invalid_proposal', problems } };
+  if (warning) warnings.unshift(warning);
   // Under a live tour of THIS mission the page opens at once; the grant is the owner's
   // browser action, never a field of the request.
   if (direct && liveGrant(caller.owner.id, caller.mission.id)) {
-    bus.publish({ kind: 'ui_navigate', ownerUserId: caller.owner.id, path: parsed.data.path, params: parsed.data.params ?? {} });
+    bus.publish({ kind: 'ui_navigate', ownerUserId: caller.owner.id, path: payload.path, params: payload.params ?? {} });
     audit('navigate.direct', caller.mission.id);
     return {
       status: 200,
@@ -130,7 +133,7 @@ export function proposeNavigate(
     kind: NAVIGATE_KIND,
     mission: caller.mission,
     owner: caller.owner,
-    payload: parsed.data,
+    payload,
     note: note.data ?? null,
     message: card.message,
     origin,

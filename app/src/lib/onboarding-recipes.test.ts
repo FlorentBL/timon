@@ -74,8 +74,16 @@ test('the daemon\'s menu mirror (`NAV_PAGES`) lists every entry the product regi
   const daemon = readFileSync(join(process.cwd(), '..', 'orchestrator', 'src', 'plugins-bundled', 'settings', 'nav-model.ts'), 'utf8');
   const mirrored = new Set([...daemon.matchAll(/\{ path: '(\/[a-z0-9/_-]*)'/g)].map((m) => m[1]));
   const dir = join(process.cwd(), 'src', 'plugins-client');
-  const sources = readdirSync(dir).filter((f) => /\.tsx?$/.test(f) && !f.includes('.test.')).map((f) => readFileSync(join(dir, f), 'utf8')).join('\n');
-  const registered = [...sources.matchAll(/registerNavItem\(ctx, \{ href: '(\/[a-z0-9/_-]*)'/g)].map((m) => m[1]);
+  const registered = readdirSync(dir).filter((f) => /\.tsx?$/.test(f) && !f.includes('.test.')).flatMap((f) => {
+    const source = readFileSync(join(dir, f), 'utf8');
+    // An entry may span lines and name its path through a constant of its file.
+    return [...source.matchAll(/registerNavItem\(ctx, \{\s*href: (?:'([^']+)'|(\w+))/g)].map((m) => {
+      const href = m[1] ?? new RegExp(`const ${m[2]} = '([^']+)'`).exec(source)?.[1];
+      assert.ok(href, `${f}: the path of ${m[2]} was read`);
+      return href;
+    });
+    // Registered only for a role that may see the grid and not the Agents page.
+  }).filter((href) => href !== '/projects');
   // The entry registered by hand (`triggers.tsx`).
   registered.push('/triggers');
   assert.ok(registered.length > 10);

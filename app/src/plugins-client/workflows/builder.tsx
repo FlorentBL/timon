@@ -47,6 +47,7 @@ import { WorkflowWorkspace } from './workspace';
 import { defaultConfig, defaultLabel } from './node-catalog';
 import { NodePalette } from './palette';
 import { NodeSettings } from './node-settings';
+import { nodeOfSearch } from './pipeline-block-model';
 import { BrowserProfileSelect } from '@/components/browser-profile-select';
 import { RunStatusBadge } from './trace-panel';
 import { WorkflowCanvas, type CanvasSelection } from './workflow-canvas';
@@ -192,7 +193,7 @@ function VariablesDialog({ open, definition, onChange, onClose }: { open: boolea
             <div key={index} className="grid grid-cols-[1fr_92px_1fr_28px] items-center gap-2">
               {/* code-font: a variable name and its typed default */}
               <Input value={variable.name} placeholder={t('workflows.builder.variableName')} className="h-8 font-mono text-xs" onChange={(event) => set(variables.map((item, i) => (i === index ? { ...item, name: event.target.value } : item)))} />
-              <select className="h-8 rounded-md border border-input bg-background px-2 text-xs [@media_(pointer:coarse)]:text-[16px]" value={variable.type} onChange={(event) => set(variables.map((item, i) => (i === index ? { ...item, type: event.target.value as WorkflowVariable['type'] } : item)))}>
+              <select className="h-8 rounded-md border border-input bg-field-page px-2 text-xs [@media_(pointer:coarse)]:text-[16px]" value={variable.type} onChange={(event) => set(variables.map((item, i) => (i === index ? { ...item, type: event.target.value as WorkflowVariable['type'] } : item)))}>
                 {VARIABLE_TYPES.map((type) => <option key={type} value={type}>{type}</option>)}
               </select>
               {/* code-font: a default value, JSON for objects and lists */}
@@ -250,7 +251,7 @@ function SettingsDialog({ open, workflow, definition, onChange, onWorkflow, onCl
           <div className="space-y-1"><Label className="text-xs">{t('workflows.fields.description')}</Label><Textarea value={description} onChange={(event) => setDescription(event.target.value)} className="min-h-[64px] text-xs" /></div>
           <div className="space-y-1">
             <Label className="text-xs">{t('workflows.agent')}</Label>
-            <select className={cn('h-8 w-full rounded-md border border-input bg-background px-2 text-xs [@media_(pointer:coarse)]:text-[16px]', !agent && 'border-destructive')} value={agent} onChange={(event) => setAgent(event.target.value)}>
+            <select className={cn('h-8 w-full rounded-md border border-input bg-field-page px-2 text-xs [@media_(pointer:coarse)]:text-[16px]', !agent && 'border-destructive')} value={agent} onChange={(event) => setAgent(event.target.value)}>
               {!agent && <option value="">{t('workflows.noAgent')}</option>}
               {agents.map((item) => <option key={item.name} value={item.name}>{labelOf(item.name)}</option>)}
             </select>
@@ -259,12 +260,12 @@ function SettingsDialog({ open, workflow, definition, onChange, onWorkflow, onCl
           <div className="grid grid-cols-2 gap-3">
             <div className="space-y-1"><Label className="text-xs">{t('workflows.settingsKeys.maxParallel')}</Label><Input type="number" min={1} value={settings.maxParallel ?? 3} onChange={(event) => setSetting('maxParallel', Math.max(1, Number(event.target.value) || 1))} className="h-8 text-xs" /></div>
             <div className="space-y-1"><Label className="text-xs">{t('workflows.settingsKeys.onError')}</Label>
-              <select className="h-8 w-full rounded-md border border-input bg-background px-2 text-xs [@media_(pointer:coarse)]:text-[16px]" value={settings.onError ?? 'fail'} onChange={(event) => setSetting('onError', event.target.value)}>
+              <select className="h-8 w-full rounded-md border border-input bg-field-page px-2 text-xs [@media_(pointer:coarse)]:text-[16px]" value={settings.onError ?? 'fail'} onChange={(event) => setSetting('onError', event.target.value)}>
                 <option value="fail">{t('workflows.builder.onError.fail')}</option><option value="continue">{t('workflows.builder.onError.continue')}</option>
               </select>
             </div>
             <div className="space-y-1"><Label className="text-xs">{t('workflows.settingsKeys.overlap')}</Label>
-              <select className="h-8 w-full rounded-md border border-input bg-background px-2 text-xs [@media_(pointer:coarse)]:text-[16px]" value={settings.overlap ?? 'skip'} onChange={(event) => setSetting('overlap', event.target.value)}>
+              <select className="h-8 w-full rounded-md border border-input bg-field-page px-2 text-xs [@media_(pointer:coarse)]:text-[16px]" value={settings.overlap ?? 'skip'} onChange={(event) => setSetting('overlap', event.target.value)}>
                 <option value="skip">{t('workflows.builder.overlap.skip')}</option><option value="queue">{t('workflows.builder.overlap.queue')}</option><option value="parallel">{t('workflows.builder.overlap.parallel')}</option>
               </select>
             </div>
@@ -365,7 +366,11 @@ export function WorkflowBuilder({ slug }: { slug: string }) {
 
   useEffect(() => {
     if (!workflow || loaded.current) return;
-    setDefinition(parseDefinition(workflow.draft));
+    const parsed = parseDefinition(workflow.draft);
+    setDefinition(parsed);
+    // `?node=`: back from the Pipelines page, on the block that went there.
+    const asked = nodeOfSearch(window.location.search);
+    if (asked && parsed.nodes.some((node) => node.id === asked)) setSelection({ kind: 'node', id: asked });
     loaded.current = true;
     setFitKey((key) => key + 1);
   }, [workflow]);

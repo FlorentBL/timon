@@ -9,7 +9,7 @@ import assert from 'node:assert/strict';
 import type { PluginMcpServer } from './sdk-contract/mcp-servers.js';
 
 const { PluginPermissionError, PluginCallerError } = await import('./context.js');
-const { upsertMcp, getMcp, mcpRelayUpstream } = await import('../mcp.js');
+const { upsertMcp, getMcp, mcpRelayUpstream, setMcpScope } = await import('../mcp.js');
 /** The headers the daemon would send the server: the vault holds their values, not `getMcp`. */
 const sentHeaders = async (id: string) => (await mcpRelayUpstream(id))?.headers;
 const { TimonConfigSchema } = await import('../config/schema.js');
@@ -87,6 +87,22 @@ test('an http server is declared, marked, and read back masked', async () => {
   assert.ok(!JSON.stringify(getMcp('acme-search')).includes('acme-token'), 'the vault holds it, not the file');
   assert.equal(getMcp('acme-search')!.created_by?.agent, 'plugin:acme-api10');
   assert.equal(getMcp('acme-search')!.public_only, true, 'judged again at each launch');
+  await dispose();
+});
+
+test('a server given to every agent keeps that scope through a plugin, which cannot move it', async () => {
+  const { plugin, dispose } = await pluginWith(BOTH);
+  await as(manager, () => plugin.mcpServers.put('acme-shared', http('https://mcp.acme.test/shared')));
+  assert.equal(setMcpScope('acme-shared', 'all')?.scope, 'all');
+  const read = await as(manager, () => plugin.mcpServers.get('acme-shared'));
+  assert.equal(read?.scope, 'all');
+  // A `get` written back: the scope is read-only, the write keeps it.
+  await as(manager, () => plugin.mcpServers.put('acme-shared', { ...(read as PluginMcpServer), description: 'kept' }));
+  assert.equal(getMcp('acme-shared')?.scope, 'all');
+  await assert.rejects(as(manager, () => plugin.mcpServers.put('acme-shared', http('https://elsewhere.acme.test/mcp'))), code('forbidden'));
+  assert.deepEqual(getMcp('acme-shared')?.transport, { type: 'http', url: 'https://mcp.acme.test/shared' });
+  await as(admin, () => plugin.mcpServers.put('acme-shared', http('https://elsewhere.acme.test/mcp')));
+  assert.equal(getMcp('acme-shared')?.scope, 'all');
   await dispose();
 });
 

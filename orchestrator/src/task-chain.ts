@@ -61,10 +61,14 @@ import { notifyUser } from './notify.js';
 import { daemonMessage } from './daemon-message.js';
 import { applyTodoClosure } from './todo-closure.js';
 import { isMirrorTask } from './task-mirror.js';
+import { holdChainForApproval } from './chain-approval-flow.js';
 
 // The landing replay of an integration branch is the second half of a chain's
 // closure; re-exported so `reconcile.ts` keeps its three imports.
 export { reconcileLandedIntegrations } from './integration-landing.js';
+// A person's step past its deadline closes into its `timeout` transition, the
+// start of its chain's next run: re-exported for `reconcile.ts` likewise.
+export { expireHumanSteps } from './human-step.js';
 
 /**
  * Chaining attempts before explicitly giving up.
@@ -151,12 +155,27 @@ export async function runTaskChain(taskId: string): Promise<void> {
   inFlight.add(taskId);
   dbApi.setTaskChainState(taskId, CHAIN_RUNNING);
   try {
-    await runVerificationChain(task);
-    await maybeCreateDocTask(task);
+    // One definition for the whole run: the chain root's frozen copy, else
+    // its pipeline. The verification loop and the doc read the same one.
+    const chain = dbApi.chainDefinitionOf(task);
+    // A step that waits for a person's approval stops its chain here: nothing
+    // follows it (no next step, no doc, no end-of-batch recap) until that
+    // person decides, which re-arms this chain (`chain-approval-flow.ts`).
+    const hold = holdChainForApproval(task);
+    if (hold !== 'go') {
+      // A rejection that blocked the root at its cap ends the chain: no later
+      // closing will evaluate the batch, so this run does, or its recap never
+      // leaves. A step still held keeps the batch waiting.
+      if (hold === 'root_blocked') evaluateGroupCompleteForTask(taskId, { chainRan: true });
+      dbApi.setTaskChainState(taskId, CHAIN_DONE);
+      return;
+    }
+    await runVerificationChain(task, chain);
+    await maybeCreateDocTask(task, chain);
     // Last task of the batch? The consolidated recap leaves now, not at the reap of
     // the last mission. Evaluated AFTER the chaining: the group is only "finished"
     // if the chain created nothing new.
-    evaluateGroupCompleteForTask(taskId);
+    evaluateGroupCompleteForTask(taskId, { chainRan: true });
     // Its own catch: a failure here must not send the chain back to
     // CHAIN_NEVER and replay a review or a merge already created above.
     try {
@@ -236,6 +255,16 @@ export async function reconcileUnchainedTasks(): Promise<void> {
   const cutoff = Date.now() - RECONCILE_MAX_AGE_MS;
   // Filter in SQL, not in JS: see `listTasksNeedingChainStmt` (db.ts) — 1290
   // DONE tasks materialised every 120 s to keep none of them.
+  // A person's decision re-arms a chain that may be days old, past the
+  // window below: a daemon stopped between the decision and the chain it
+  // resumes catches up here.
+  for (const approval of dbApi.listResolvedApprovalsAwaitingChain()) {
+    try {
+      await runTaskChain(approval.task_id);
+    } catch (err) {
+      console.error(`[task-chain] reconcile: chain after approval ${approval.id} failed: ${(err as Error).message}`);
+    }
+  }
   for (const task of dbApi.listTasksNeedingChain(cutoff, Date.now() - CHAIN_STALE_MS)) {
     const cause = task.chain_ran === CHAIN_RUNNING
       ? `chain started at ${new Date(task.chain_started_at ?? 0).toISOString()} and never finished`

@@ -1,0 +1,62 @@
+{
+  "pluginsDiscover": {
+    "title": "What do you want to add to Timon?",
+    "featured": "Put forward",
+    "popular": "Most installed",
+    "community": "From the community",
+    "all": "See all",
+    "soon": "Coming soon",
+    "catalogUnavailable": "The catalog is not available for now",
+    "view": "View plugin",
+    "count": "{count, plural, one {# plugin} other {# plugins}}",
+    "featuredText": {
+      "mail": "Your mailboxes in one place. Your agents sort and draft the replies, and you keep your hand on Send.",
+      "growth": "Your posts, from idea to publication."
+    },
+    "cards": {
+      "connectors": {
+        "title": "Connect your tools",
+        "text": "Notion, GitHub, Stripe: your agents work there with your account."
+      },
+      "subscriptions": {
+        "title": "Your AI subscriptions",
+        "text": "Use the ones you already pay for."
+      },
+      "skills": {
+        "title": "Teach them your trade",
+        "text": "A skill is your way of doing things, written once."
+      },
+      "voice": {
+        "title": "Talk instead of typing",
+        "text": "Plugins to dictate and to hear your agents."
+      }
+    },
+    "skillExamples": {
+      "transcribe": "Transcribe a video",
+      "release": "Ship to production",
+      "quote": "Chase a quote"
+    },
+    "mailPreview": {
+      "folders": {
+        "inbox": "Inbox",
+        "studio": "Studio",
+        "shop": "Shop",
+        "toReview": "To review"
+      },
+      "senders": {
+        "orders": "Shop",
+        "invoice": "Web host"
+      },
+      "subjects": {
+        "quote": "Quote signed, do we start Monday?",
+        "mockups": "The home page mock-ups",
+        "orders": "Three orders to ship",
+        "invoice": "Your December invoice"
+      },
+      "tags": {
+        "replyReady": "Reply ready",
+        "sorted": "Sorted by Nora"
+      }
+    }
+  }
+}

@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useDraggable, useDroppable } from '@dnd-kit/core';
 import { GripHorizontal, GripVertical } from 'lucide-react';
 import { cn } from '@/lib/utils';
@@ -10,7 +10,7 @@ import { useWidgetHost } from './widget-host';
 import { insertionSide, type WidgetLayout } from './widget-layout';
 import { CONTROL, WidgetContextMenu, WidgetGear, wantsNativeMenu } from './widget-menu';
 import { effectiveWidgetStyle, useWidgetStyleDefaults } from './use-widget-style';
-import { WidgetSelfProvider, type WidgetMenuItem } from './widget-self';
+import { WidgetSelfProvider, type WidgetMenuItem, type WidgetSelf } from './widget-self';
 import type { WidgetOrientation } from './widget-dnd';
 
 /** Side where the insertion cursor is drawn on `targetId`. A widget coming
@@ -46,7 +46,7 @@ function WidgetTab({ entry, selected, onSelect, panelId, side, count, attention 
     // Five French tabs fit a 300 px rail. Past that (a count of two digits, a
     // wider system font), the strip goes tight (`fitTabs`), then the tabs
     // shrink and truncate their title, keeping the count, before it scrolls.
-    className={cn('widget-tab relative flex h-7 min-w-10 shrink items-center justify-center gap-1 rounded-md px-[5px] text-[11.5px] font-medium outline-none transition-colors focus-visible:ring-2 focus-visible:ring-ring', selected ? 'bg-background text-foreground shadow-sm' : 'text-muted-foreground hover:text-foreground', isDragging && 'opacity-40')}>
+    className={cn('widget-tab relative flex h-7 min-w-10 shrink items-center justify-center gap-1 rounded-md px-[5px] text-[11.5px] font-medium outline-none transition-colors focus-visible:ring-2 focus-visible:ring-ring', selected ? 'bg-field-page text-foreground shadow-sm' : 'text-muted-foreground hover:text-foreground', isDragging && 'opacity-40')}>
     {/* A line BETWEEN two tabs, not a highlighted tab: highlighting the
         target shows what is hovered, which still leaves you guessing on which
         side the tab will fall. The side is the one `insertionSide` will decide
@@ -184,6 +184,13 @@ export function WidgetCard({ entry, members = [entry], part, orientation = 'vert
   const publishMenu = useCallback((id: string, items: readonly WidgetMenuItem[] | null) => {
     setMenus((current) => (current[id] ?? null) === items ? current : { ...current, [id]: items });
   }, []);
+  // What each widget reads about its card (`WidgetSelfProvider`), one object as
+  // long as it says the same: a new one per render had React search every
+  // widget of the page for its readers each time the page rendered.
+  const selves = useMemo(() => new Map([entry, ...members].map(({ id }): [string, WidgetSelf] =>
+    [id, { id, tabbed, selected: id === entry.id, publishCount, publishMenu, publishAttention }])),
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  [memberKey, tabbed, entry.id, publishCount, publishMenu, publishAttention]);
   // The drag hint: armed while the pointer rests on the title, shown after
   // the delay, kept until the pointer leaves the card — the pill it shows
   // sits below the title, and must stay while the pointer goes to it.
@@ -316,12 +323,11 @@ export function WidgetCard({ entry, members = [entry], part, orientation = 'vert
     {(grouped ? members : [entry]).map((member) => {
       const front = member.id === entry.id;
       const painted = front ? widget : member.id !== entry.id && host.widget(member.id)?.liveCount ? host.widget(member.id) : undefined;
-      const self = { id: member.id, tabbed, selected: front, publishCount, publishMenu, publishAttention };
       return <div key={member.id} id={`panel-${member.id}`} role={tabbed ? 'tabpanel' : undefined} aria-labelledby={tabbed ? `tab-${member.id}` : undefined}
         // `hidden` the class, not only the attribute: the attribute loses to `flex`.
         hidden={!front || undefined}
         className={front ? cn('widget-content flex', horizontal ? 'h-full items-center gap-0.5' : bare ? 'min-w-0 flex-col items-start' : 'min-h-0 min-w-0 flex-1 flex-col', tabbed && 'overflow-hidden', host.dragging && !bare && '[&_*]:!pointer-events-none pointer-events-none') : 'hidden'}>
-        {painted && <WidgetSelfProvider value={self}>
+        {painted && <WidgetSelfProvider value={selves.get(member.id) ?? null}>
           {painted.render({ editing: front && (host.editing || hintShown), className: mobile || bare ? undefined : 'h-full', handle: front ? inline ?? undefined : undefined, onReplace: (id) => host.onReplace(member.id, id), orientation, compact: bare })}
         </WidgetSelfProvider>}
       </div>;

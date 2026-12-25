@@ -63,6 +63,7 @@ import { SkillsCard } from './skills-card';
 import { McpCard } from './mcp-card';
 import { AgentTodosCard } from './agent-todos-card';
 import type { Agent, AgentTodo, McpItem, MissionSummary, SkillItem } from './chat-types';
+import type { AccountConnectorsState } from '@/lib/account-connectors';
 import type { Delegation } from '@/hooks/use-delegations';
 import type { BackendName } from '@/lib/backends';
 import type { NewMissionOptions } from './new-mission-menu';
@@ -173,6 +174,8 @@ export type ChatInfoValue = {
   skillsRead: boolean;
   onToggleSkill: (id: string) => void;
   allMcp: McpItem[];
+  /** The global switch over the claude.ai account connectors, read with them. */
+  accountConnectors?: AccountConnectorsState;
   /** A read of the MCP servers has finished, as `skillsRead`. */
   mcpRead: boolean;
   onToggleMcp: (id: string) => void;
@@ -211,6 +214,8 @@ export function ChatRailProvider({
 
 function MissionsWidget() {
   const chat = useContext(ChatRailContext);
+  const project = chat?.agent.project ?? null;
+  const archiveScope = useMemo(() => ({ project }), [project]);
   if (!chat) return null;
   return (
     <MissionRail
@@ -225,7 +230,7 @@ function MissionsWidget() {
       onNew={chat.onNew}
       newMission={chat.newMission}
       onKill={chat.onKill}
-      archiveScope={{ project: chat.agent.project ?? null }}
+      archiveScope={archiveScope}
       onMissionsChanged={chat.onMissionsChanged}
     />
   );
@@ -305,7 +310,7 @@ function McpWidget() {
   const shown = info?.onMcpShown;
   useEffect(() => { shown?.(); }, [shown]);
   if (!chat || !info) return null;
-  return <McpCard agent={chat.agent} allMcp={info.allMcp} read={info.mcpRead} onToggleMcp={info.onToggleMcp} onToggleNoAccountConnectors={info.onToggleNoAccountConnectors} />;
+  return <McpCard agent={chat.agent} allMcp={info.allMcp} account={info.accountConnectors} read={info.mcpRead} onToggleMcp={info.onToggleMcp} onToggleNoAccountConnectors={info.onToggleNoAccountConnectors} />;
 }
 
 /** The agent's todo list: the client half of `@timon/missions` (it is
@@ -571,6 +576,17 @@ export function DrawerPanel({
     return () => document.removeEventListener('keydown', onKey);
   }, [open, onClose]);
 
+  // Closed and slid out, its content is skipped by the browser: a rail of
+  // hundreds of rows is most of the page's elements, and each change of a
+  // variable on the root element had them all restyled behind the thread.
+  // Mounted all the same, and laid out again in the commit that opens it.
+  const [atRest, setAtRest] = useState(!open);
+  useEffect(() => {
+    if (open) { setAtRest(false); return; }
+    const timer = setTimeout(() => setAtRest(true), DRAWER_SLIDE_MS + 50);
+    return () => clearTimeout(timer);
+  }, [open]);
+
   // Out by its own edge, past the island gap and, on the left, the nav: the
   // island clips it, and no sliver is left over the thread.
   const offscreen = side === 'left'
@@ -592,7 +608,8 @@ export function DrawerPanel({
         ...(side === 'left'
           ? { left: 'calc(var(--timon-nav-w, 0px) + var(--timon-island-gap))' }
           : {}),
-        ...(open ? {} : { transform: offscreen, visibility: 'hidden', transitionDelay: '0s, 200ms' }),
+        ...(open ? {} : { transform: offscreen, visibility: 'hidden', transitionDelay: `0s, ${DRAWER_SLIDE_MS}ms` }),
+        ...(!open && atRest ? { contentVisibility: 'hidden' } : {}),
       }}
       className={cn(
         'chat-widget-drawer timon-island absolute top-[var(--timon-island-gap)] bottom-[var(--timon-island-gap)] z-30 flex min-h-0 flex-col gap-2 p-2 shadow-elev-2',
@@ -633,6 +650,8 @@ export function DrawerPanel({
 
 /** How far, in px, a swipe must travel towards the panel's edge to close it. */
 const SWIPE_THRESHOLD = 56;
+/** The panel's slide, as its `duration-200` class sets it. */
+const DRAWER_SLIDE_MS = 200;
 
 export function ChatRailWidgets() {
   const caps = useCapabilities();
@@ -1502,7 +1521,7 @@ function TabButton({
           : cn(
             'h-5 rounded-md px-2 text-[11px] font-medium transition-colors',
             active
-              ? 'bg-background text-foreground shadow-sm'
+              ? 'bg-field-page text-foreground shadow-sm'
               : 'bg-background/30 hover:bg-background/60',
             target && 'bg-background/50',
             hovered && 'bg-primary/15 text-foreground',

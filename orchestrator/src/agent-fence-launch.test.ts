@@ -36,6 +36,7 @@ const { deleteAgent, missionFenceTarget, renameAgent, spawnAgent, upsertAgent } 
 const { config, setConfig } = await import('./config/load.js');
 const { TIMON_HOME } = await import('./paths.js');
 const { missionFenced } = await import('./mission-fence-state.js');
+const { fenceAccess } = await import('./host/isolation.js');
 
 assert.ok((await mountOfficialProviders()).includes('provider-codex'));
 setConfig({ ...config(), host: { ...config().host, isolation: { ...config().host.isolation, filesystem: 'auto' } } });
@@ -221,6 +222,19 @@ test('a Kanban task mission reads the attachments of the idea its task carries, 
   const plain = await launch('fence.witness', { channel: 'dispatcher', meta: { task_id: 'no-idea' } });
   const chat = await launch();
   for (const policy of [plain.policy, chat.policy]) assert.ok(!reached(policy, ideas));
+});
+
+test('a conversation opens the files of an idea staged after its launch, not the idea\'s own folder', async () => {
+  const { saveTodoAttachment, stageTodoAttachments } = await import('./attachments.js');
+  const png = { name: 'mockup.png', data: Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0]).toString('base64') };
+  saveTodoAttachment(703, png);
+  const chat = await launch();
+  const [copy] = stageTodoAttachments(703, chat.missionId);
+  assert.ok(copy);
+  const opened = chat.policy.ro.filter((p) => copy.path.startsWith(`${p}${sep}`));
+  assert.equal(opened.length, 1, 'the folder the launch already opened holds the copy');
+  assert.equal(opened[0], join(REAL_HOME, 'uploads', 'chat', chat.missionId));
+  assert.ok(![...chat.policy.ro, ...chat.policy.rw].some((p) => p.startsWith(join(REAL_HOME, 'uploads', 'todos'))));
 });
 
 test('a relaunched pilot is granted the series it has taken over', async () => {
@@ -444,6 +458,25 @@ test('a path the fence refuses, met by a tool in a turn that goes on, is named i
   assert.equal(refusal?.access, 'read');
   assert.equal(refusal?.timonHome, true);
   assert.equal(refusal?.grantable, false);
+  end(child);
+});
+
+test('codex\'s wrapped reads never raise a card that grants a write (#625)', POSIX_ONLY, async () => {
+  // A file of the home: the policy reads it and does not write it, the daemon may. Never created.
+  const file = join(homedir(), 'timon-fence-never-made', 'notes.txt');
+  const refused = join(TIMON_HOME, 'run', 'wrapped-refusal.txt');
+  mkdirSync(join(TIMON_HOME, 'run'), { recursive: true });
+  writeFileSync(refused, 'not for missions');
+  const { missionId, child, policy } = await launch();
+  const { read, write } = fenceAccess(policy, file);
+  assert.deepEqual({ read, write }, { read: true, write: false });
+  child.stdout.write(codexLine({ type: 'thread.started', thread_id: 'thread-wrapped' }));
+  child.stdout.write(codexLine({ type: 'turn.started' }));
+  child.stdout.write(commandRun('item_1', `/bin/bash -lc 'cat ${file}'`, `cat: ${file}: Permission denied\n`));
+  child.stdout.write(commandRun('item_2', `/bin/bash -lc 'cat ${refused}'`, `cat: ${refused}: Permission denied\n`));
+  child.stdout.write(codexLine({ type: 'turn.completed', usage: { input_tokens: 900, output_tokens: 40 } }));
+  const refusals = await eventsOf(missionId, 'fence_refused', 100);
+  assert.deepEqual(refusals.map((r) => [r.path, r.access]), [[refused, 'read']]);
   end(child);
 });
 

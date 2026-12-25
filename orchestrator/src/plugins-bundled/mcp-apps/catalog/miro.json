@@ -54,6 +54,7 @@
       "source": "https://simpleicons.org/?q=miro"
     }
   },
+  "palette": ["#FFD02F", "#FFE57F", "#050038"],
   "reviewed": {
     "on": "2026-11-04",
     "probe": "oauth: 401 then metadata and dynamic client registration accepted"

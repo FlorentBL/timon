@@ -4,7 +4,7 @@ sidebar_position: 2
 ---
 
 :::tip Let an agent do it
-Timon ships a skill named `create-timon-plugin`. Type `/create-timon-plugin` followed by what you want (for example `/create-timon-plugin a card that shows the weather in Lyon`) in any chat, or attach the skill to an agent from the Skills page. The agent follows the steps of this page and the guides it links, asks you before installing, and checks with `timon plugin list` that the plugin is active. Everything it does is what this page describes by hand.
+Timon ships a skill named `create-timon-plugin`. Type `/create-timon-plugin` followed by what you want (for example `/create-timon-plugin a card that shows the weather in Lyon`) in any chat, or attach the skill to an agent from **Marketplace → Skills**. The agent follows the steps of this page and the guides it links, asks you before installing, and checks with `timon plugin list` that the plugin is active. Everything it does is what this page describes by hand.
 :::
 
 Use [`examples/plugin-widget`](https://github.com/ai-timon/timon/tree/main/examples/plugin-widget), from the public repository, as your first plugin. It has no host half, no requested permissions and no build step: the browser entry is already JavaScript.
@@ -20,7 +20,7 @@ The example lists `@timon-ai/sdk` in its development dependencies. Run `npm inst
 ## Install and inspect
 
 :::note Work outside `~/.timon`
-Keep your plugin's source in a folder of your own, such as `~/Documents/my-plugin`, never inside the Timon home (`~/.timon`: an agent's folder, a subfolder of `plugins/`). Timon refuses to install from there: the Plugins page answers that the folder is part of Timon's own files. The one exception is the drop folder, `~/.timon/plugins`: a plugin folder placed directly in it is accepted. An agent that creates a plugin should work outside `~/.timon` too.
+Keep your plugin's source in a folder of your own, such as `~/Documents/my-plugin`, never inside the Timon home (`~/.timon`: an agent's folder, a subfolder of `plugins/`). Timon refuses to install from there: the Marketplace page answers that the folder is part of Timon's own files. The one exception is the drop folder, `~/.timon/plugins`: a plugin folder placed directly in it is accepted. An agent that creates a plugin should work outside `~/.timon` too.
 :::
 
 :::warning Timon 0.1.7 and earlier

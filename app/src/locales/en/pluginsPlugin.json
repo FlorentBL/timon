@@ -1,0 +1,70 @@
+{
+  "pluginsPlugin": {
+    "back": "Back",
+    "unknown": "This plugin is not here",
+    "open": "Open {name}",
+    "active": "Active",
+    "category": "Category",
+    "identifier": "Identifier",
+    "publisher": "Publisher",
+    "publisherAll": "All their plugins",
+    "similar": "In the same category",
+    "shot": "Screenshot {number} of {name}",
+    "shotPick": "Screenshot {number}",
+    "tabs": {
+      "overview": "Overview",
+      "settings": "Settings",
+      "permissions": "Permissions",
+      "versions": "Versions"
+    },
+    "permissions": {
+      "summary": "What it can do",
+      "all": "See all permissions",
+      "contacts": "It contacts {hosts}.",
+      "added": "Version {version} also asks to",
+      "consent": "An update that asks for more always waits for your approval."
+    },
+    "settings": {
+      "section": "Settings",
+      "set": "Set",
+      "notSet": "Not set",
+      "on": "On",
+      "off": "Off",
+      "change": "Change",
+      "changeNamed": "Change {name}",
+      "own": "{name} settings page",
+      "provider": "Accounts and models",
+      "open": "Open",
+      "nothing": "Nothing to set",
+      "nothingHint": "It works as it is."
+    },
+    "uninstall": {
+      "title": "Uninstall {name}",
+      "hint": "Its data and settings are kept."
+    },
+    "warnings": {
+      "unsigned": "Timon could not verify a signature for this package: nothing says who published it or that it is unchanged."
+    },
+    "where": {
+      "title": "Where it appears",
+      "everywhere": { "name": "Everywhere", "text": "The look of the whole interface" },
+      "page": { "name": "A page", "text": "With its own entry in the navigation", "at": "With its own entry in the navigation: {route}" },
+      "nav": { "name": "The navigation", "text": "An entry in the left bar" },
+      "widget": { "name": "A widget", "text": "To place on the cockpit or beside a chat" },
+      "island": { "name": "An island", "text": "Opened beside a conversation" },
+      "conversation": { "name": "Conversations", "text": "Inside the messages of a chat" },
+      "composer": { "name": "The message box", "text": "Where you write or dictate" },
+      "model": { "name": "The model picker", "text": "In the message box and on each agent" },
+      "overlay": { "name": "Over the screen", "text": "A floating badge you can move" },
+      "notices": { "name": "Notices", "text": "The banners and dialogs that tell you something" },
+      "kanban": { "name": "Kanban", "text": "On the tasks of the board" },
+      "agents": { "name": "Agents", "text": "In the agents screens" },
+      "projects": { "name": "Projects", "text": "In the project screens" },
+      "plugins": { "name": "Marketplace", "text": "In the Marketplace screens" },
+      "apps": { "name": "Apps", "text": "In the list of apps" },
+      "dialogs": { "name": "Dialogs", "text": "The confirmation and folder windows" },
+      "settings": { "name": "Settings", "text": "A section in Timon's settings" },
+      "providers": { "name": "Providers", "text": "In the settings of your AI providers" }
+    }
+  }
+}
