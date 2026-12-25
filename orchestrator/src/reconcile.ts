@@ -42,7 +42,7 @@
  * hence the boot — depend on modules that can be disabled.
  * Choose the cadence with care — see `ReconcileCadence`.
  */
-import { reconcileOrphanedTasks, auditMergedTasksWithoutSha } from './dispatcher.js';
+import { reclaimAbandonedDispatches, reconcileOrphanedTasks, auditMergedTasksWithoutSha } from './dispatcher.js';
 import { expireHumanSteps, reconcileLandedIntegrations, reconcileUnchainedTasks } from './task-chain.js';
 import { createWorktreeGcRunner } from './worktree-gc.js';
 
@@ -79,6 +79,14 @@ const ORPHAN_GRACE_MS = 5 * 60 * 1000;
 let bootDone = false;
 
 const RULES: ReconcileRule[] = [
+  {
+    name: 'abandoned-dispatches',
+    invariant: 'No task stays reserved by a daemon process that is gone.',
+    // `boot`: a reservation is only abandoned when its process stops. Before the
+    // orphan rule, which then judges the missions this one links.
+    cadence: 'boot',
+    run: reclaimAbandonedDispatches,
+  },
   {
     name: 'orphaned-tasks',
     invariant: 'Every IN_PROGRESS task has a mission still alive.',
