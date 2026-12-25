@@ -13,15 +13,17 @@ import { homedir, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { PassThrough } from 'node:stream';
 import { test, type TestContext } from 'node:test';
-import express from 'express';
+import express, { type Request } from 'express';
 import { createTestAccount } from '../../../tests/helpers/accounts.js';
+// A second account needs a paid seat.
+import '../../../tests/helpers/paid-license.js';
 import { mountOfficialProviders, stubCliBinaries } from '../../../tests/helpers/official-providers.js';
-import { dbApi } from '../../db.js';
+import { db, dbApi } from '../../db.js';
 import { getHost } from '../../host/index.js';
 import { agentConfig, agentDir, TIMON_HOME } from '../../paths.js';
 import { issueMissionApiToken } from '../../users/api-tokens.js';
 import { createDaemonAuthMiddleware } from '../http/auth.js';
-import { registerSubagentRoutes } from './subagent-routes.js';
+import { authorizeSubagent, registerSubagentRoutes } from './subagent-routes.js';
 import { assertReadBackend, resolveReadFolder, type ReadAccess } from './subagent-read.js';
 import { createSubagentRunner } from './subagents.js';
 import type { PromptInput, PromptResult } from './subagent-runner.js';
@@ -214,4 +216,20 @@ test('through the route, a mission hands over its agent\'s folder and no other',
   writeFileSync(agentConfig(agent), JSON.stringify({ name: agent, cwd: own, disallowed_tools: ['Read(//secret/**)'] }));
   assert.equal((await post(own)).status, 403);
   assert.equal(seen.length, 1);
+});
+
+test('a mission its owner can no longer see hands over nothing', () => {
+  const { own } = folders();
+  const agent = 'hidden-reader-agent';
+  mkdirSync(agentDir(agent), { recursive: true });
+  writeFileSync(agentConfig(agent), JSON.stringify({ name: agent, cwd: own }));
+  const owner = createTestAccount(dbApi, { email: 'hidden@example.test', name: 'Hidden', passwordHash: 'test', isSuperadmin: true });
+  const other = createTestAccount(dbApi, { email: 'taker@example.test', name: 'Taker', passwordHash: 'test', isSuperadmin: false });
+  const mission = randomUUID();
+  dbApi.createMission(mission, agent, 'test request', undefined, owner.id);
+  const caller = authorizeSubagent({ auth: { kind: 'api-token', missionId: mission, user: { id: owner.id } } } as unknown as Request);
+  assert.deepEqual(caller?.readAccess?.().roots, [own]);
+  // The right is lost between the authorization and the read.
+  db.prepare('UPDATE missions SET owner_user_id = ? WHERE id = ?').run(other.id, mission);
+  assert.throws(() => caller?.readAccess?.(), { code: 'subagent_refused' });
 });
