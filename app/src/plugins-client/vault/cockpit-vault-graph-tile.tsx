@@ -45,6 +45,7 @@ export function CockpitVaultGraphTile({ handle, className }: WidgetProps) {
     <VaultGraph3D
       searchOpen={searchOpen}
       onCloseSearch={() => setSearchOpen(false)}
+      legend={fullscreen}
     />
   );
 

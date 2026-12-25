@@ -4,7 +4,14 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { t } from '@/lib/i18n';
 import { useSettingsNavigation } from '@/lib/settings-navigation';
 import { useColorScheme } from '@/components/theme-provider';
+import type { VaultDiscData } from '@/vendor/vault-graph/page';
 import VaultNotePanel from './vault-note-panel';
+import {
+  VAULT_SLOT_HEX,
+  colorVaultNotes,
+  folderColorOf,
+  readFolderColorPicks,
+} from '@/lib/vault-folder-colors';
 import type { SceneNode, VaultGraphScene } from './vault-graph-scene';
 
 // ---------------------------------------------------------------------------
@@ -37,16 +44,9 @@ export interface VaultGraph3DProps {
    *  the widget header, which lives outside this component. */
   searchOpen?: boolean;
   onCloseSearch?: () => void;
+  /** Names the folder colours, where there is room for it (expanded view). */
+  legend?: boolean;
 }
-
-// ---------------------------------------------------------------------------
-// Orange palette, derived around the hue of the --primary token: the WebGL
-// canvas cannot consume Tailwind classes, so the CSS variable is read to stay
-// aligned with the TIMON theme without hard-coding a hex.
-// ---------------------------------------------------------------------------
-const FALLBACK_PRIMARY_HUE = 13;
-const FOLDER_HUE_OFFSETS = [0, 6, -6, 12, -10, 18, 3, -3, 22, 9];
-const FOLDER_SAT = '72%';
 
 /** The graph follows the app theme. Two palettes, not an inverted colour: the
  *  lightness of a node and of a link do not carry over the same way from one
@@ -60,33 +60,15 @@ const FOLDER_SAT = '72%';
 const PALETTES = {
   light: {
     background: 'radial-gradient(ellipse at center, #ffffff 0%, #f6f4ef 55%, #e9e5dc 100%)',
-    nodeLightness: '48%',
     linkColor: '#5a5a60',
     linkOpacity: 0.13,
   },
   dark: {
     background: 'radial-gradient(ellipse at center, #1c1714 0%, #131010 55%, #0a0808 100%)',
-    nodeLightness: '62%',
     linkColor: '#c9c2b8',
     linkOpacity: 0.16,
   },
 } as const;
-
-function readPrimaryHue(): number {
-  if (typeof window === 'undefined') return FALLBACK_PRIMARY_HUE;
-  const raw = getComputedStyle(document.documentElement).getPropertyValue('--primary');
-  const hue = Number.parseFloat(raw.trim().split(/\s+/)[0] ?? '');
-  return Number.isFinite(hue) ? hue : FALLBACK_PRIMARY_HUE;
-}
-
-function folderColor(folder: string, baseHue: number, lightness: string): string {
-  let hash = 0;
-  for (let i = 0; i < folder.length; i++) {
-    hash = folder.charCodeAt(i) + ((hash << 5) - hash);
-  }
-  const offset = FOLDER_HUE_OFFSETS[Math.abs(hash) % FOLDER_HUE_OFFSETS.length]!;
-  return `hsl(${baseHue + offset}, ${FOLDER_SAT}, ${lightness})`;
-}
 
 // ---------------------------------------------------------------------------
 // Helpers
@@ -153,6 +135,7 @@ export default function VaultGraph3D({
   onNodeClick,
   searchOpen = false,
   onCloseSearch,
+  legend = false,
 }: VaultGraph3DProps) {
   const { open: openSettings } = useSettingsNavigation();
   // Ref callback rather than useRef: the container is unmounted/remounted on
@@ -164,6 +147,9 @@ export default function VaultGraph3D({
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [openNoteId, setOpenNoteId] = useState<string | null>(null);
+  // The Brain disc of the same vault: it decides which group, hence which
+  // colour, each note has.
+  const [discNotes, setDiscNotes] = useState<VaultDiscData['nodes'] | null>(null);
   // Awake = tab in the foreground AND widget in the viewport. Nothing justifies
   // drawing when nobody is looking.
   const [awake, setAwake] = useState(true);
@@ -177,13 +163,21 @@ export default function VaultGraph3D({
     setLoading(true);
     setError(null);
 
-    fetch('/api/ui/vault/graph')
+    // A disc that cannot be read only costs the exact colours, not the graph.
+    const disc = fetch('/api/ui/vault/disc', { cache: 'no-store' })
+      .then((res) => (res.ok ? (res.json() as Promise<VaultDiscData>) : null))
+      .catch(() => null);
+    const graph = fetch('/api/ui/vault/graph')
       .then((res) => {
         if (!res.ok) throw new Error(`HTTP ${res.status}`);
         return res.json() as Promise<VaultGraphData>;
-      })
-      .then((json) => {
-        if (!cancelled) setData(json);
+      });
+
+    Promise.all([graph, disc])
+      .then(([json, discJson]) => {
+        if (cancelled) return;
+        setDiscNotes(discJson?.nodes ?? null);
+        setData(json);
       })
       .catch((err: unknown) => {
         if (!cancelled) {
@@ -263,23 +257,23 @@ export default function VaultGraph3D({
     };
   }, [data]);
 
-  // The hue comes from the CSS token: readable only after mount, hence the
-  // state. It is read again on every theme switch, since the token may change
-  // with it.
   const { scheme: resolvedTheme } = useColorScheme();
-  const palette = resolvedTheme === 'dark' ? PALETTES.dark : PALETTES.light;
-  const [primaryHue, setPrimaryHue] = useState(FALLBACK_PRIMARY_HUE);
-  useEffect(() => {
-    const sync = () => setPrimaryHue(readPrimaryHue());
-    sync();
-    window.addEventListener('timon:theme-painted', sync);
-    return () => window.removeEventListener('timon:theme-painted', sync);
-  }, [resolvedTheme]);
+  const scheme = resolvedTheme === 'dark' ? 'dark' : 'light';
+  const palette = PALETTES[scheme];
 
-  const colorOfNode = useCallback(
-    (n: { folder: string }) => folderColor(n.folder, primaryHue, palette.nodeLightness),
-    [primaryHue, palette],
+  const coloring = useMemo(
+    () => colorVaultNotes(data?.nodes ?? [], discNotes, readFolderColorPicks()),
+    [data, discNotes],
   );
+  const colorOfNode = useCallback(
+    (n: { id: string }) => folderColorOf(coloring, n.id, scheme),
+    [coloring, scheme],
+  );
+  // Only the groups that have a dot here, in the order of the Brain legend.
+  const legendEntries = useMemo(() => {
+    const shown = new Set(coloring.groupOfNote.values());
+    return [...coloring.slots].filter(([group]) => shown.has(group));
+  }, [coloring]);
 
   // ---- automatic rotation, paused during gestures --------------------------
   const idleTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -521,6 +515,24 @@ export default function VaultGraph3D({
             ✕
           </button>
         </div>
+      )}
+
+      {legend && legendEntries.length > 0 && (
+        <ul
+          aria-label={t('vault.folderLegend')}
+          className="absolute bottom-3 left-3 z-20 flex max-h-[60%] max-w-[min(18rem,60%)] flex-col gap-1 overflow-y-auto rounded-lg bg-background/80 px-3 py-2 text-[11px] text-muted-foreground backdrop-blur-sm"
+        >
+          {legendEntries.map(([group, slot]) => (
+            <li key={group} className="flex min-w-0 shrink-0 items-center gap-2">
+              <span
+                aria-hidden
+                className="size-2 shrink-0 rounded-full"
+                style={{ background: VAULT_SLOT_HEX[scheme][slot] }}
+              />
+              <span className="truncate" title={group}>{group}</span>
+            </li>
+          ))}
+        </ul>
       )}
 
       {openNoteId && (
