@@ -20,12 +20,21 @@ import { projectFromCwd } from '../../task-project.js';
 import { isConversionSource } from '../../users/conversion-mission.js';
 
 /**
+ * Read as the owner, never unscoped: a mission its owner can no longer see
+ * (project access withdrawn) loses its rights with it.
+ */
+function missionSeenBy(missionId: string, ownerId: string, pluginOwner?: string) {
+  return scopedDb({ id: ownerId, isSuperadmin: false, permissions: [], ...(pluginOwner ? { pluginOwner } : {}) }).getMission(missionId);
+}
+
+/**
  * What a mission may hand to a reading subagent: its own working folder and its
  * extra folders, never more. A mission that reads no file itself (the
  * conversion of a recording, an agent refused the readers) hands none.
  */
 function missionReadAccess(missionId: string, ownerId: string, pluginOwner?: string): ReadAccess {
-  const mission = dbApi.getMission(missionId)!;
+  const mission = missionSeenBy(missionId, ownerId, pluginOwner);
+  if (!mission) throw new SubagentError(403, 'subagent_refused', 'The caller no longer has access to this mission.');
   const cfg = loadConfig(mission.agent_name);
   const cwd = resolveMissionCwd({
     cwdOverride: mission.cwd_override, agentCwd: cfg.cwd,
@@ -55,9 +64,7 @@ function missionCanRun(missionId: string, ownerId: string, pluginOwner?: string)
   // Remote mission tokens are capped to reads and notifications. The local
   // communication exception must never restore the owner's launch rights.
   if (dbApi.missionRemoteOrigin(missionId)) return false;
-  // Read as the owner, never unscoped: a mission its owner can no longer see
-  // (project access withdrawn) loses its launch right with it.
-  const mission = scopedDb({ id: ownerId, isSuperadmin: false, permissions: [], ...(pluginOwner ? { pluginOwner } : {}) }).getMission(missionId);
+  const mission = missionSeenBy(missionId, ownerId, pluginOwner);
   const owner = dbApi.getUserById(ownerId);
   return mission?.status === 'running' && dbApi.missionWorksFor(mission, ownerId)
     && !isReadOnlySource(mission.source_meta) && owner?.status === 'active'
