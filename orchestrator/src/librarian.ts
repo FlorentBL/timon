@@ -35,10 +35,8 @@ import { oneShotTarget } from './backends/index.js';
 import { agentDir } from './paths.js';
 import { ownAgentSkills } from './skill-attachments.js';
 import { apiBaseUrl } from './api-url.js';
+import { forgetLibrarianDeletion, LIBRARIAN_NAME, librarianWasDeleted } from './librarian-deletion.js';
 
-/** The name the product seeds its librarian under. Only a default: the user
- *  may rename it, and the role is what identifies it from then on. */
-const LIBRARIAN_NAME = 'TIMON.librarian';
 const MIN_TURNS_FOR_CHAT = 5;
 // Code/merge tasks are now documented through a Kanban `doc` task
 // created automatically by doc-task.ts. The inline librarian now only covers
@@ -312,11 +310,14 @@ export function seedLibrarianAgent(): void {
   // An agent already holds the role, under the seeded name or another one:
   // seeding by name here gave a renamed librarian a twin at every boot.
   if (librarianAgentName()) {
+    forgetLibrarianDeletion();
     reconcileLibrarianConfig();
     return;
   }
   // New installs choose their agents explicitly during onboarding.
   if (readTeamState()) return;
+  // The user's deletion stands: with no librarian, the doc step is skipped.
+  if (librarianWasDeleted()) return;
   if (!VAULT_CWD || !existsSync(VAULT_CWD)) {
     console.warn(`[librarian] vault not found at ${VAULT_CWD} — agent not created`);
     return;

@@ -44,6 +44,7 @@ import { resolveMissionCwd } from './mission-cwd.js';
 import { noteToolCalls, noteToolResults, projectSeriesIds, writeTargetsOf, type WriteScope } from './cross-project-writes.js';
 import { markGoogleToolResults, noteGoogleToolUses } from './google-content.js';
 import { dropAgentMemory, holdAgentMemory, restoreAgentMemory } from './agent-memory-trash.js';
+import { noteDeletedAgent } from './librarian-deletion.js';
 import { listProjects, readRoles, writeRoles, readProjectMemory } from './projects.js';
 import { buildGlobalDigest } from './global-digest.js';
 import { enqueueMissionReturn } from './mission-return.js';
@@ -6720,11 +6721,14 @@ export function deleteAgent(name: string, opts: { purge?: boolean; deletedBy?: s
   if (!existsSync(dir)) return false;
   // Taken before the removal: the directory is the only place it exists.
   const snapshot = agentEventSnapshot(name);
+  let config: AgentConfig = {};
+  try { config = loadConfig(name); } catch { /* unreadable config: the name alone decides */ }
   // `snapshot` is null for an ephemeral agent: a mission's scratch, never trashed.
   const trashed = !opts.purge && snapshot && agentTrashEnabled()
     ? trashAgentDir(name, { deletedBy: opts.deletedBy ?? null, skills: heldAgentSkillAttachments(name) })
     : null;
   if (!trashed) rmSync(dir, { recursive: true, force: true });
+  noteDeletedAgent(name, config);
   // Its package cache goes even with a trashed folder: what its missions
   // downloaded is fetched again, and an agent of the same name must not run it.
   removeAgentPackageCache(TIMON_HOME, name);
