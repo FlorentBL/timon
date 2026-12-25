@@ -281,6 +281,9 @@ function mapCodexItem(item) {
                                     id: item.id,
                                     name: 'apply_patch',
                                     input: { changes: changes ?? [], summary },
+                                    // Paths and kinds only, no diff: two edits of one file read the same, so
+                                    // the tool loop breaker must not take a success for a repeat.
+                                    input_partial: true,
                                 }],
                         },
                     },

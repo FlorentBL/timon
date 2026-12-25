@@ -16,6 +16,11 @@
  * (a job's output, a mission's status, a `sleep`) are left out: polling repeats
  * itself by design.
  *
+ * A dialect whose `tool_use` input does not tell what the call did (a patch
+ * reported as paths, without its diff) marks the block `input_partial`: its
+ * successes cannot be told from progress, so they never match one another. Its
+ * failures count like any other call.
+ *
  * State is in memory, per mission: a daemon restart starts every count at zero.
  */
 import { createHash } from 'node:crypto';
@@ -33,8 +38,8 @@ const RESULT_KEY_CHARS = 4_000;
 
 type LoopState = {
   /** Calls seen, by `tool_use` id, until their result arrives. */
-  pending: Map<string, { key: string; tool: string }>;
-  /** Signatures of the last exchanges, oldest first. */
+  pending: Map<string, { key: string; tool: string; partial: boolean }>;
+  /** Signatures of the last exchanges, oldest first; empty for one that matches no other. */
   recent: string[];
   /** The exchanges the agent was warned about, each until it leaves the window. */
   warned: Set<string>;
@@ -51,7 +56,10 @@ export type ToolLoopTrip = {
   window: number;
 };
 
-type Block = { type?: unknown; id?: unknown; name?: unknown; input?: unknown; tool_use_id?: unknown; content?: unknown };
+type Block = {
+  type?: unknown; id?: unknown; name?: unknown; input?: unknown; input_partial?: unknown;
+  tool_use_id?: unknown; content?: unknown; is_error?: unknown;
+};
 
 function blocks(payload: unknown): Block[] {
   const content = (payload as { message?: { content?: unknown } } | null)?.message?.content;
@@ -99,7 +107,8 @@ export function noteToolLoop(missionId: string, type: string, payload: unknown):
       if (block.type !== 'tool_use' || typeof block.id !== 'string' || typeof block.name !== 'string') continue;
       if (exempt(block.name, block.input)) continue;
       const st = stateOf(missionId);
-      st.pending.set(block.id, { key: digest(block.name, JSON.stringify(block.input ?? null)), tool: block.name });
+      const key = digest(block.name, JSON.stringify(block.input ?? null));
+      st.pending.set(block.id, { key, tool: block.name, partial: block.input_partial === true });
       // A call whose result never came (an interrupted turn) must not pile up.
       if (st.pending.size > TOOL_LOOP_WINDOW * 2) st.pending.delete(st.pending.keys().next().value as string);
     }
@@ -114,11 +123,13 @@ export function noteToolLoop(missionId: string, type: string, payload: unknown):
     const call = st.pending.get(block.tool_use_id);
     if (!call) continue;
     st.pending.delete(block.tool_use_id);
-    const exchange = digest(call.key, resultText(block.content).slice(0, RESULT_KEY_CHARS));
+    // Still a slot of the window, as a different edit would be with any other tool.
+    const exchange = call.partial && block.is_error !== true ? '' : digest(call.key, resultText(block.content).slice(0, RESULT_KEY_CHARS));
     st.recent.push(exchange);
     if (st.recent.length > TOOL_LOOP_WINDOW) st.recent.shift();
     // The agent moved on from what it was warned about: the same loop later is warned again.
     for (const warned of st.warned) if (!st.recent.includes(warned)) st.warned.delete(warned);
+    if (!exchange) continue;
     const count = st.recent.filter((e) => e === exchange).length;
     if (st.warned.has(exchange) && count >= TOOL_LOOP_STOP_AT) {
       trip = { verdict: 'stop', tool: call.tool, count, window: TOOL_LOOP_WINDOW };

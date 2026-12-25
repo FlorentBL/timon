@@ -17,6 +17,8 @@ const plugin = await import('../../official-providers/provider-codex/lib/index.j
 const { BUILTIN_DECLARATIONS } = await import('../backends/builtin-declarations.js');
 const { declarationProblems } = await import('../backends/provider-declarations.js');
 const { argsUnderFence, resolveSupportedPermissionMode } = await import('../backends/permission-models.js');
+const { clearToolLoop, noteToolLoop, TOOL_LOOP_STOP_AT, TOOL_LOOP_WARN_AT } = await import('../tool-loop-guard.js');
+type ToolLoopTrip = import('../tool-loop-guard.js').ToolLoopTrip;
 
 const TMP_HOME = mkdtempSync(join(tmpdir(), 'timon-codex-plugin-'));
 const AUTH_DIR = join(TMP_HOME, 'codex-auth');
@@ -399,3 +401,30 @@ test('a tool Auto-review declined reads as a refusal, not as a command that succ
   const ran = result({ type: 'item.completed', item: { id: 'item_3', type: 'command_execution', command: 'ls', aggregated_output: 'a\n', exit_code: 0, status: 'completed' } });
   assert.deepEqual([ran?.is_error, ran?.content], [false, 'a\n']);
 });
+
+/** Feeds one finished Codex `file_change` to the loop breaker, as the mission's stream would. */
+async function patchGuard(missionId: string): Promise<(id: string, status: 'completed' | 'failed' | 'declined') => ToolLoopTrip | null> {
+  const { mapCodexEvent } = await import('../../official-providers/provider-codex/lib/events.js') as { mapCodexEvent(ev: unknown): Array<{ type: string; payload: unknown }> };
+  return (id, status) => {
+    let trip: ToolLoopTrip | null = null;
+    const item = { id, type: 'file_change', changes: [{ kind: 'update', path: '/repo/notes.md' }], status };
+    for (const event of mapCodexEvent({ type: 'item.completed', item })) trip = noteToolLoop(missionId, event.type, event.payload) ?? trip;
+    return trip;
+  };
+}
+
+// Codex reports a change as a path and a kind, never its diff: two edits of one file look alike.
+test('successful edits of one file never trip the loop breaker, even when the item ids restart', async () => {
+  const patch = await patchGuard('codex-loop-edits');
+  for (let i = 0; i < 2 * TOOL_LOOP_STOP_AT; i++) assert.equal(patch(`item_${i % 3}`, 'completed'), null);
+  clearToolLoop('codex-loop-edits');
+});
+
+for (const status of ['failed', 'declined'] as const) {
+  test(`the same ${status} patch is warned on the sixth try and stopped on the twelfth`, async () => {
+    const patch = await patchGuard(`codex-loop-${status}`);
+    const trips = Array.from({ length: TOOL_LOOP_STOP_AT }, (_, i) => patch(`item_${i}`, status));
+    assert.deepEqual(trips.map((t) => t?.verdict ?? null), trips.map((_, i) => (i === TOOL_LOOP_WARN_AT - 1 ? 'warn' : i === TOOL_LOOP_STOP_AT - 1 ? 'stop' : null)));
+    clearToolLoop(`codex-loop-${status}`);
+  });
+}

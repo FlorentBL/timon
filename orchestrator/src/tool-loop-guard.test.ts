@@ -63,6 +63,24 @@ test('an agent that moves on after the warning is warned again, not stopped, if 
   clearToolLoop(mission);
 });
 
+test('a successful call with a partial input proves no repeat, and does not hide the loop around it', () => {
+  const mission = 'mission-loop-partial';
+  const partial = (result: string, isError: boolean): ToolLoopTrip | null => {
+    const id = `toolu_${++seq}`;
+    noteToolLoop(mission, 'assistant', { message: { content: [{ type: 'tool_use', id, name: 'apply_patch', input: { path: 'a' }, input_partial: true }] } });
+    return noteToolLoop(mission, 'user', { message: { content: [{ type: 'tool_result', tool_use_id: id, content: result, is_error: isError }] } });
+  };
+  const verdicts: string[] = [];
+  for (let i = 0; i < TOOL_LOOP_STOP_AT; i++) {
+    assert.equal(partial('update: a', false), null);
+    const trip = exchange(mission, 'Bash', { command: 'npm test' }, '# fail 1');
+    if (trip) verdicts.push(`${trip.verdict} ${trip.tool}`);
+  }
+  // Half of the window is patches: the test run repeats ten times, short of the stop.
+  assert.deepEqual(verdicts, ['warn Bash']);
+  clearToolLoop(mission);
+});
+
 test('a result with no call seen, and missions, are counted apart', () => {
   assert.equal(noteToolLoop('mission-loop-none', 'user', { message: { content: [{ type: 'tool_result', tool_use_id: 'x', content: 'a' }] } }), null);
   for (let i = 0; i < TOOL_LOOP_WARN_AT - 1; i++) {

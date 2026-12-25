@@ -264,7 +264,7 @@ The same tab holds **Share anonymous usage statistics**: its row says whether st
 
 A turn waiting on a permission card you have not answered is never stopped by either setting.
 
-A fast loop is caught without a setting: an agent that keeps making the same tool call and getting the same result (six of its last twenty calls) is told, in its running turn, to report what it cannot do instead of trying again. If it goes on (twelve of the last twenty), the mission is stopped with the cause *same tool call repeated*, and its Kanban task is not replayed automatically. Tools made to wait, such as reading a background job's output, are not counted.
+A fast loop is caught without a setting: an agent that keeps making the same tool call and getting the same result (six of its last twenty calls) is told, in its running turn, to report what it cannot do instead of trying again. If it goes on (twelve of the last twenty), the mission is stopped with the cause *same tool call repeated*, and its Kanban task is not replayed automatically. Tools made to wait, such as reading a background job's output, are not counted. Neither are the successful file edits of a Codex agent: Codex reports which files changed but not what changed in them, so two different edits cannot be told apart. A patch that keeps failing or being refused is still counted.
 
 Two optional ceilings, off by default, stop a model that loops on varied calls, which the check above does not catch. Both are in **Settings → Missions**:
 
