@@ -396,12 +396,20 @@ export const CODEX_RM_RULES_FILE = 'rules/timon-rm.rules';
 /** The modes whose fenced launch may delete with `-f`: they write the project, and the fence keeps them to it. */
 const RM_RULE_MODES = new Set(['default', 'acceptEdits', 'dontAsk']);
 
-/** Spellings of a recursive forced `rm`, one argument pattern each: Codex matches a rule word by word. */
-const RM_RECURSIVE_FORCE = [
-    [['-rf', '-fr', '-Rf', '-fR']],
-    [['-r', '-R', '--recursive'], ['-f', '--force']],
-    [['-f', '--force'], ['-r', '-R', '--recursive']],
+/**
+ * The option words that may stand before the target of a refused `rm`: `-r`/`-R`, `-f` and `-v`
+ * alone or clustered in any order, their long forms, and what lets `rm` take `/` itself.
+ */
+const RM_OPTION_WORDS = [
+    '-r', '-R', '-f', '-v',
+    '-rf', '-fr', '-Rf', '-fR', '-rv', '-vr', '-Rv', '-vR', '-fv', '-vf',
+    '-rfv', '-rvf', '-frv', '-fvr', '-vrf', '-vfr',
+    '-Rfv', '-Rvf', '-fRv', '-fvR', '-vRf', '-vfR',
+    '--recursive', '--force', '--verbose', '--no-preserve-root', '--',
 ];
+
+/** How many option words a refusal reaches past: a rule has no wildcard, so each count is its own rule. */
+const RM_MAX_OPTION_WORDS = 4;
 
 /** Whether one of the agent's refusals takes `rm`, or the shell it runs in, away. */
 function refusesRm(disallowedTools) {
@@ -424,8 +432,12 @@ function refusesRm(disallowedTools) {
  * for a launch Timon's fence wraps (`SpawnResult.onFence`), which then is what limits the deletion.
  *
  * Not in `plan`, not in `bypassPermissions` (its fence keeps only Timon's own files), not when the
- * agent refuses `rm`. The product's refused `rm` lines (`rm -rf /`, `rm -rf ~`) stay forbidden, the
+ * agent refuses `rm`. The product's refused `rm` targets (`/`, `~`, `/*`) stay forbidden, the
  * strictest decision winning, as does any forbidding rule of the machine or the project.
+ *
+ * A prefix rule reads the words from the first one, with no wildcard: a refused target is only
+ * caught right after the options. Behind another target (`rm -rf x /`), another option or more than
+ * `RM_MAX_OPTION_WORDS` of them, it is not, and the fence is the limit.
  *
  * @param {{ permissionMode?: string, disallowedTools?: readonly string[], denyCommands?: readonly string[] }} launch
  * @returns {string | null}
@@ -433,16 +445,18 @@ function refusesRm(disallowedTools) {
 export function fencedRmRules({ permissionMode, disallowedTools, denyCommands }) {
     if (!RM_RULE_MODES.has(permissionMode) || refusesRm(disallowedTools))
         return null;
-    // A target written with `*` or `$HOME` is not a word a rule can match.
-    const targets = (denyCommands ?? [])
-        .map((command) => /^rm -rf ([^\s*$]+)$/.exec(command)?.[1])
-        .filter(Boolean);
+    // A rule compares whole words, so a `*` is only matched as written; `$HOME` is left to the shell.
+    const targets = [...new Set((denyCommands ?? []).flatMap((command) => {
+        const target = /^rm -rf ([^\s$]+)$/.exec(command)?.[1];
+        if (!target)
+            return [];
+        return target === '~' ? ['~', '~/', '~/*'] : [target];
+    }))];
     const rule = (pattern, decision) => `prefix_rule(pattern = ${JSON.stringify(pattern)}, decision = ${toml(decision)})`;
-    return [
-        rule(['rm'], 'allow'),
-        ...(targets.length > 0 ? RM_RECURSIVE_FORCE.map((flags) => rule(['rm', ...flags, targets], 'forbidden')) : []),
-        '',
-    ].join('\n');
+    const refused = targets.length > 0
+        ? Array.from({ length: RM_MAX_OPTION_WORDS }, (_, index) => rule(['rm', ...Array(index + 1).fill(RM_OPTION_WORDS), targets], 'forbidden'))
+        : [];
+    return [rule(['rm'], 'allow'), ...refused, ''].join('\n');
 }
 
 function combineSystemAndUser(systemPrompt, message) {
